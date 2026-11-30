@@ -13713,8 +13713,8 @@
       "chg56": 0.98,
       "pct56": 2.64,
       "rank_type": "gain",
-      "rank_num": 30,
-      "rank_text": "獲利第 30 名"
+      "rank_num": 31,
+      "rank_text": "獲利第 31 名"
     },
     {
       "date": "2026-04-02",
@@ -15225,8 +15225,8 @@
       "chg56": 1.0,
       "pct56": 1.89,
       "rank_type": "gain",
-      "rank_num": 34,
-      "rank_text": "獲利第 34 名"
+      "rank_num": 35,
+      "rank_text": "獲利第 35 名"
     },
     {
       "date": "2026-06-04",
@@ -15477,8 +15477,8 @@
       "chg56": 1.01,
       "pct56": 2.04,
       "rank_type": "gain",
-      "rank_num": 33,
-      "rank_text": "獲利第 33 名"
+      "rank_num": 34,
+      "rank_text": "獲利第 34 名"
     },
     {
       "date": "2026-06-15",
@@ -15621,8 +15621,8 @@
       "chg56": 0.85,
       "pct56": 1.64,
       "rank_type": "gain",
-      "rank_num": 31,
-      "rank_text": "獲利第 31 名"
+      "rank_num": 32,
+      "rank_text": "獲利第 32 名"
     },
     {
       "date": "2026-06-22",
@@ -15657,8 +15657,8 @@
       "chg56": 1.25,
       "pct56": 2.37,
       "rank_type": "gain",
-      "rank_num": 29,
-      "rank_text": "獲利第 29 名"
+      "rank_num": 30,
+      "rank_text": "獲利第 30 名"
     },
     {
       "date": "2026-06-23",
@@ -15873,8 +15873,8 @@
       "chg56": 1.45,
       "pct56": 2.8,
       "rank_type": "gain",
-      "rank_num": 28,
-      "rank_text": "獲利第 28 名"
+      "rank_num": 29,
+      "rank_text": "獲利第 29 名"
     },
     {
       "date": "2026-07-01",
@@ -19221,8 +19221,8 @@
       "chg56": 0.65,
       "pct56": 1.24,
       "rank_type": "gain",
-      "rank_num": 32,
-      "rank_text": "獲利第 32 名"
+      "rank_num": 33,
+      "rank_text": "獲利第 33 名"
     },
     {
       "date": "2026-11-16",
@@ -19586,39 +19586,39 @@
     },
     {
       "date": "2026-11-30",
-      "stock_val": 22662400.0,
-      "daily_change": 356234.0,
-      "daily_change_pct": 1.6,
-      "profit": 8595050.0,
-      "profit_pct": 61.1,
-      "profit_with_div": 13041556.0,
-      "profit_with_div_pct": 92.71,
+      "stock_val": 22713120.0,
+      "daily_change": 406954.0,
+      "daily_change_pct": 1.82,
+      "profit": 8645769.0,
+      "profit_pct": 61.46,
+      "profit_with_div": 13141795.0,
+      "profit_with_div_pct": 93.42,
       "cum_div": 4483866.0,
-      "stock_val_with_div": 27108906.0,
-      "net_asset": 22471841.0,
-      "p929": 23.45,
+      "stock_val_with_div": 27209146.0,
+      "net_asset": 22572081.0,
+      "p929": 23.48,
       "s929": 200.0,
-      "val929": 4690000.0,
-      "chg929": 0.56,
-      "pct929": 2.45,
-      "p919": 28.81,
+      "val929": 4696000.0,
+      "chg929": 0.59,
+      "pct929": 2.58,
+      "p919": 29.01,
       "s919": 320.0,
-      "val919": 9219200.0,
-      "chg919": 0.09,
-      "pct919": 0.31,
-      "p878": 29.74,
+      "val919": 9283200.0,
+      "chg919": 0.29,
+      "pct919": 1.01,
+      "p878": 29.86,
       "s878": 112.0,
-      "val878": 3330880.0,
-      "chg878": 0.48,
-      "pct878": 1.64,
-      "p56": 48.08,
+      "val878": 3344320.0,
+      "chg878": 0.6,
+      "pct878": 2.05,
+      "p56": 48.23,
       "s56": 112.0,
-      "val56": 5384960.0,
-      "chg56": 1.11,
-      "pct56": 2.36,
+      "val56": 5401760.0,
+      "chg56": 1.26,
+      "pct56": 2.68,
       "rank_type": "gain",
-      "rank_num": 35,
-      "rank_text": "獲利第 35 名"
+      "rank_num": 28,
+      "rank_text": "獲利第 28 名"
     }
   ],
   "monthly_records": [
@@ -19962,10 +19962,10 @@
       "2026-09"
     ],
     "latest_date": "2026-11-30",
-    "latest_stock_val": 22662400.0,
-    "latest_profit": 8595050.0,
-    "latest_profit_pct": 61.1,
-    "latest_rank_text": "獲利第 35 名",
+    "latest_stock_val": 22713120.0,
+    "latest_profit": 8645769.0,
+    "latest_profit_pct": 61.46,
+    "latest_rank_text": "獲利第 28 名",
     "latest_rank_type": "gain"
   }
 }
