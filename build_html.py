@@ -462,7 +462,6 @@ html_content = f'''<!DOCTYPE html>
       <div class="header-actions">
         <span class="badge badge-live" id="live-badge"><span class="pulse-dot"></span> 上次同步 <span id="sync-time-str">--:--:--</span></span>
         <button class="btn" id="btn-sync" onclick="syncLiveSheet(true)">🔄 立即同步</button>
-        <button class="btn btn-primary" onclick="exportCSV()">📥 匯出每日 CSV</button>
       </div>
     </div>
 
