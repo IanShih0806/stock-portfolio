@@ -13,12 +13,82 @@ latest_rank_type = latest_r.get('rank_type', 'even')
 latest_rank_cls = 'rank-gain' if latest_rank_type == 'gain' else ('rank-loss' if latest_rank_type == 'loss' else '')
 latest_rank_icon = '🏆' if latest_rank_type == 'gain' else ('⚠️' if latest_rank_type == 'loss' else '')
 
+def fmt_num(val):
+    if val is None: return "0"
+    return f"{int(round(float(val))):,}"
+
+# Latest day values from portfolio_data.json
+today_profit_val = latest_r.get('daily_change', 0)
+today_sign = '+' if today_profit_val >= 0 else '-'
+today_profit_str = f"{today_sign}NT$ {fmt_num(abs(today_profit_val))}"
+today_profit_cls = "text-pos highlight-gain" if today_profit_val >= 0 else "text-neg"
+
+prev_r = data.get('daily_data', [])[-2] if len(data.get('daily_data', [])) >= 2 else {}
+prev_profit_val = prev_r.get('profit', 0)
+prev_profit_str = f"NT$ {fmt_num(prev_profit_val)}"
+prev_profit_cls = "text-pos" if prev_profit_val >= 0 else "text-neg"
+
+profit_val = latest_r.get('profit', 0)
+profit_pct = latest_r.get('profit_pct', 0)
+profit_sign = '+' if profit_val >= 0 else '-'
+profit_main_str = f"{profit_sign}NT$ {fmt_num(abs(profit_val))} ({profit_sign}{profit_pct:.2f}%)"
+profit_main_cls = "text-pos" if profit_val >= 0 else "text-neg"
+
+stock_val = latest_r.get('stock_val', 0)
+stock_val_str = f"NT$ {fmt_num(stock_val)}"
+
+avg_3m_div = summary.get('avg_3m_div', 295253)
+avg_3m_div_str = f"NT$ {fmt_num(avg_3m_div)}"
+
+net_asset = latest_r.get('net_asset', 0)
+net_asset_str = f"NT$ {fmt_num(net_asset)}"
+
+def get_etf_metrics(code, p_key, s_key, val_key, chg_key, pct_key, cost_val):
+    p = float(latest_r.get(p_key, 0) or 0)
+    s = float(latest_r.get(s_key, 0) or 0)
+    val = float(latest_r.get(val_key, 0) or 0)
+    chg = float(latest_r.get(chg_key, 0) or 0)
+    pct = float(latest_r.get(pct_key, 0) or 0)
+    pct_share = round((val / stock_val) * 100, 1) if stock_val > 0 else 0
+    gain_pct = round(((p - cost_val) / cost_val) * 100, 1) if cost_val > 0 else 0
+    chg_sign = '+' if chg >= 0 else ''
+    arrow = '▲ ' if chg > 0 else ('▼ ' if chg < 0 else '')
+    chg_cls = 'text-pos' if chg >= 0 else 'text-neg'
+    gain_cls = 'text-pos' if (p - cost_val) >= 0 else 'text-neg'
+    gain_sign = '+' if (p - cost_val) >= 0 else ''
+    
+    return {
+        'badge': f"{pct_share:.1f}%",
+        'shares': f"{s:.3f} 張",
+        'price': f"{p:.2f} 元",
+        'chg_html': f'<span id="chg-{code}" class="{chg_cls}" style="font-size:11px; margin-left:4px;">{arrow}{chg_sign}{chg:.2f} ({chg_sign}{pct:.2f}%)</span>',
+        'val': f"NT$ {fmt_num(val)}",
+        'gain': f"{cost_val:.2f} 元 ({gain_sign}{gain_pct:.1f}%)",
+        'gain_cls': gain_cls
+    }
+
+m919 = get_etf_metrics('919', 'p919', 's919', 'val919', 'chg919', 'pct919', 24.26)
+m56  = get_etf_metrics('56',  'p56',  's56',  'val56',  'chg56',  'pct56',  37.336)
+m929 = get_etf_metrics('929', 'p929', 's929', 'val929', 'chg929', 'pct929', 19.432)
+m878 = get_etf_metrics('878', 'p878', 's878', 'val878', 'chg878', 'pct878', 22.418)
+
 html_content = f'''<!DOCTYPE html>
 <html lang="zh-TW">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>存股每日資產與獲利變化追蹤器 | 2024/09 ~ 至今</title>
+  <title>存股儀表板</title>
+  <script>
+    // 0ms instant cache restore from previous visit
+    (function() {{
+      try {{
+        const raw = localStorage.getItem('portfolio_last_live_state');
+        if (raw) {{
+          window.__PRELOADED_LIVE = JSON.parse(raw);
+        }}
+      }} catch(e) {{}}
+    }})();
+  </script>
   <style>
     :root {{
       --bg: #0f172a;
@@ -387,11 +457,10 @@ html_content = f'''<!DOCTYPE html>
     <!-- Header -->
     <div class="header">
       <div class="header-title">
-        <h1>📊 存股每日資產與獲利變化追蹤儀表板</h1>
-        <p>追蹤區間：<span id="range-label">2024-09-02 至 2026-11-25</span> · 共 541 個交易日 · 台股色彩慣例：<span style="color:var(--tw-red);font-weight:700;">紅賺</span> / <span style="color:var(--tw-green);font-weight:700;">綠賠</span></p>
+        <h1>📊 存股儀表板</h1>
       </div>
       <div class="header-actions">
-        <span class="badge badge-live" id="live-badge"><span class="pulse-dot"></span> 雲端連線中 · 每5分鐘自動同步</span>
+        <span class="badge badge-live" id="live-badge"><span class="pulse-dot"></span> 上次同步 <span id="sync-time-str">--:--:--</span></span>
         <button class="btn" id="btn-sync" onclick="syncLiveSheet(true)">🔄 立即同步</button>
         <button class="btn btn-primary" onclick="exportCSV()">📥 匯出每日 CSV</button>
       </div>
@@ -405,10 +474,10 @@ html_content = f'''<!DOCTYPE html>
           <span>今日獲利 (單日損益)</span>
           <span class="rank-badge {latest_rank_cls}" id="today-rank-badge">{latest_rank_icon} {latest_rank_text}</span>
         </div>
-        <div class="kpi-value highlight-gain" id="kpi-today-profit">+NT$ 1,997,171</div>
+        <div class="kpi-value {today_profit_cls}" id="kpi-today-profit">{today_profit_str}</div>
         <div class="kpi-sub" id="kpi-today-sub">
           <span style="color:var(--text-muted);">前日獲利變化：</span>
-          <span class="text-pos" style="font-weight:600;" id="kpi-prev-val">NT$ 7,179,469</span>
+          <span class="{prev_profit_cls}" style="font-weight:600;" id="kpi-prev-val">{prev_profit_str}</span>
         </div>
       </div>
 
@@ -418,10 +487,10 @@ html_content = f'''<!DOCTYPE html>
           <span>持股獲利 (未實現損益)</span>
           <span>🎯 點選看走勢</span>
         </div>
-        <div class="kpi-value text-pos" id="kpi-profit-main">+NT$ 7,655,223 (+54.42%)</div>
+        <div class="kpi-value {profit_main_cls}" id="kpi-profit-main">{profit_main_str}</div>
         <div class="kpi-sub" id="kpi-stock-sub">
           <span style="color:var(--text-muted);">持股總市值：</span>
-          <span style="font-weight:600; color:var(--primary);" id="kpi-stock-val">NT$ 21,722,560</span>
+          <span style="font-weight:600; color:var(--primary);" id="kpi-stock-val">{stock_val_str}</span>
         </div>
       </div>
 
@@ -431,7 +500,7 @@ html_content = f'''<!DOCTYPE html>
           <span>近 3 次平均月領息</span>
           <span>💵 穩定現金流</span>
         </div>
-        <div class="kpi-value text-pos" id="kpi-3m-div">NT$ 295,253</div>
+        <div class="kpi-value text-pos" id="kpi-3m-div">{avg_3m_div_str}</div>
         <div class="kpi-sub" style="color:var(--text-muted);" id="kpi-3m-sub">
           <span>近 3 個月 (9、10、11月) 平均每月領息</span>
         </div>
@@ -443,7 +512,7 @@ html_content = f'''<!DOCTYPE html>
           <span>淨總資產</span>
           <span>🏦 試算表資產總值</span>
         </div>
-        <div class="kpi-value" id="kpi-net-asset">NT$ 23,090,801</div>
+        <div class="kpi-value" id="kpi-net-asset">{net_asset_str}</div>
         <div class="kpi-sub" style="color:var(--text-muted);">
           <span>含剩餘本金+房貸-質押借款</span>
         </div>
@@ -458,27 +527,27 @@ html_content = f'''<!DOCTYPE html>
             <div class="etf-code">00919 群益台灣精選高息</div>
             <div class="etf-name">佔比第一大核心持股</div>
           </div>
-          <span class="etf-badge b-919" id="badge-919">41.2%</span>
+          <span class="etf-badge b-919" id="badge-919">{m919['badge']}</span>
         </div>
         <div class="etf-metrics">
           <div class="etf-metric-item">
             <span class="etf-metric-label">持股張數</span>
-            <span class="etf-metric-val" id="shares-919">320.000 張</span>
+            <span class="etf-metric-val" id="shares-919">{m919['shares']}</span>
           </div>
           <div class="etf-metric-item">
             <span class="etf-metric-label">最新股價 (今日漲跌)</span>
             <span class="etf-metric-val" id="price-box-919">
-              <span id="price-919">27.95 元</span>
-              <span id="chg-919" class="text-pos" style="font-size:11px; margin-left:4px;">▲ +0.08 (+0.29%)</span>
+              <span id="price-919">{m919['price']}</span>
+              {m919['chg_html']}
             </span>
           </div>
           <div class="etf-metric-item">
             <span class="etf-metric-label">當前市值</span>
-            <span class="etf-metric-val" id="val-919">NT$ 8,944,000</span>
+            <span class="etf-metric-val" id="val-919">{m919['val']}</span>
           </div>
           <div class="etf-metric-item">
             <span class="etf-metric-label">平均成本 / 獲利</span>
-            <span class="etf-metric-val text-pos" id="gain-919">24.26 元 (+21.6%)</span>
+            <span class="etf-metric-val {m919['gain_cls']}" id="gain-919">{m919['gain']}</span>
           </div>
         </div>
       </div>
@@ -489,27 +558,27 @@ html_content = f'''<!DOCTYPE html>
             <div class="etf-code">0056 元大高股息</div>
             <div class="etf-name">穩健長青老牌高股息</div>
           </div>
-          <span class="etf-badge b-56" id="badge-56">23.7%</span>
+          <span class="etf-badge b-56" id="badge-56">{m56['badge']}</span>
         </div>
         <div class="etf-metrics">
           <div class="etf-metric-item">
             <span class="etf-metric-label">持股張數</span>
-            <span class="etf-metric-val" id="shares-56">112.000 張</span>
+            <span class="etf-metric-val" id="shares-56">{m56['shares']}</span>
           </div>
           <div class="etf-metric-item">
             <span class="etf-metric-label">最新股價 (今日漲跌)</span>
             <span class="etf-metric-val" id="price-box-56">
-              <span id="price-56">45.90 元</span>
-              <span id="chg-56" class="text-pos" style="font-size:11px; margin-left:4px;">▲ +0.18 (+0.39%)</span>
+              <span id="price-56">{m56['price']}</span>
+              {m56['chg_html']}
             </span>
           </div>
           <div class="etf-metric-item">
             <span class="etf-metric-label">當前市值</span>
-            <span class="etf-metric-val" id="val-56">NT$ 5,140,800</span>
+            <span class="etf-metric-val" id="val-56">{m56['val']}</span>
           </div>
           <div class="etf-metric-item">
             <span class="etf-metric-label">平均成本 / 獲利</span>
-            <span class="etf-metric-val text-pos" id="gain-56">37.34 元 (+33.8%)</span>
+            <span class="etf-metric-val {m56['gain_cls']}" id="gain-56">{m56['gain']}</span>
           </div>
         </div>
       </div>
@@ -520,27 +589,27 @@ html_content = f'''<!DOCTYPE html>
             <div class="etf-code">00929 復華台灣科技優息</div>
             <div class="etf-name">科技月配息主力</div>
           </div>
-          <span class="etf-badge b-929" id="badge-929">20.3%</span>
+          <span class="etf-badge b-929" id="badge-929">{m929['badge']}</span>
         </div>
         <div class="etf-metrics">
           <div class="etf-metric-item">
             <span class="etf-metric-label">持股張數</span>
-            <span class="etf-metric-val" id="shares-929">200.000 張</span>
+            <span class="etf-metric-val" id="shares-929">{m929['shares']}</span>
           </div>
           <div class="etf-metric-item">
             <span class="etf-metric-label">最新股價 (今日漲跌)</span>
             <span class="etf-metric-val" id="price-box-929">
-              <span id="price-929">22.10 元</span>
-              <span id="chg-929" class="text-pos" style="font-size:11px; margin-left:4px;">▲ +0.05 (+0.23%)</span>
+              <span id="price-929">{m929['price']}</span>
+              {m929['chg_html']}
             </span>
           </div>
           <div class="etf-metric-item">
             <span class="etf-metric-label">當前市值</span>
-            <span class="etf-metric-val" id="val-929">NT$ 4,420,000</span>
+            <span class="etf-metric-val" id="val-929">{m929['val']}</span>
           </div>
           <div class="etf-metric-item">
             <span class="etf-metric-label">平均成本 / 獲利</span>
-            <span class="etf-metric-val text-pos" id="gain-929">19.43 元 (+22.5%)</span>
+            <span class="etf-metric-val {m929['gain_cls']}" id="gain-929">{m929['gain']}</span>
           </div>
         </div>
       </div>
@@ -551,27 +620,27 @@ html_content = f'''<!DOCTYPE html>
             <div class="etf-code">00878 國泰永續高股息</div>
             <div class="etf-name">國民 ESG 高股息</div>
           </div>
-          <span class="etf-badge b-878" id="badge-878">14.8%</span>
+          <span class="etf-badge b-878" id="badge-878">{m878['badge']}</span>
         </div>
         <div class="etf-metrics">
           <div class="etf-metric-item">
             <span class="etf-metric-label">持股張數</span>
-            <span class="etf-metric-val" id="shares-878">112.000 張</span>
+            <span class="etf-metric-val" id="shares-878">{m878['shares']}</span>
           </div>
           <div class="etf-metric-item">
             <span class="etf-metric-label">最新股價 (今日漲跌)</span>
             <span class="etf-metric-val" id="price-box-878">
-              <span id="price-878">28.73 元</span>
-              <span id="chg-878" class="text-pos" style="font-size:11px; margin-left:4px;">▲ +0.10 (+0.35%)</span>
+              <span id="price-878">{m878['price']}</span>
+              {m878['chg_html']}
             </span>
           </div>
           <div class="etf-metric-item">
             <span class="etf-metric-label">當前市值</span>
-            <span class="etf-metric-val" id="val-878">NT$ 3,217,760</span>
+            <span class="etf-metric-val" id="val-878">{m878['val']}</span>
           </div>
           <div class="etf-metric-item">
             <span class="etf-metric-label">平均成本 / 獲利</span>
-            <span class="etf-metric-val text-pos" id="gain-878">22.42 元 (+37.4%)</span>
+            <span class="etf-metric-val {m878['gain_cls']}" id="gain-878">{m878['gain']}</span>
           </div>
         </div>
       </div>
@@ -1193,6 +1262,90 @@ html_content = f'''<!DOCTYPE html>
       a.click();
     }}
 
+    // Helper for rendering ETF price & change badge
+    function updateEtfCard(code, p, s, val, chg, totalStockVal) {{
+      if (!p || !s) return;
+      const pEl = document.getElementById('price-' + code);
+      const valEl = document.getElementById('val-' + code);
+      const badgeEl = document.getElementById('badge-' + code);
+      const chgEl = document.getElementById('chg-' + code);
+
+      if (pEl) pEl.innerText = (typeof p === 'number' ? p.toFixed(2) : p) + ' 元';
+      if (valEl) valEl.innerText = 'NT$ ' + fmt(val);
+      if (badgeEl && totalStockVal) badgeEl.innerText = ((val / totalStockVal) * 100).toFixed(1) + '%';
+      
+      if (chgEl && chg !== undefined) {{
+        const numChg = parseFloat(chg);
+        const sign = numChg >= 0 ? '+' : '';
+        const prevP = p - numChg;
+        const pct = prevP > 0 ? ((numChg / prevP) * 100).toFixed(2) : '0.00';
+        const arrow = numChg > 0 ? '▲ ' : (numChg < 0 ? '▼ ' : '');
+        const cls = numChg >= 0 ? 'text-pos' : 'text-neg';
+        chgEl.className = cls;
+        chgEl.innerText = `${{arrow}}${{sign}}${{numChg.toFixed(2)}} (${{sign}}${{pct}}%)`;
+      }}
+    }}
+
+    // Function to apply full live snapshot instantly (0ms)
+    function applyLiveValues(data) {{
+      if (!data) return;
+      if (data.todayProfit !== undefined) {{
+        const sign = data.todayProfit >= 0 ? '+' : '-';
+        const el = document.getElementById('kpi-today-profit');
+        if (el) {{
+          el.innerText = `${{sign}}NT$ ${{fmt(Math.abs(data.todayProfit))}}`;
+          el.className = 'kpi-value ' + (data.todayProfit >= 0 ? 'text-pos highlight-gain' : 'text-neg');
+        }}
+      }}
+      if (data.prevProfit !== undefined) {{
+        const el = document.getElementById('kpi-prev-val');
+        if (el) {{
+          el.innerText = `NT$ ${{fmt(data.prevProfit)}}`;
+          el.className = data.prevProfit >= 0 ? 'text-pos' : 'text-neg';
+        }}
+      }}
+      if (data.profit !== undefined) {{
+        const el = document.getElementById('kpi-profit-main');
+        if (el) {{
+          const sign = data.profit >= 0 ? '+' : '-';
+          const pct = data.profitPct !== undefined ? data.profitPct.toFixed(2) : '0.00';
+          el.innerText = `${{sign}}NT$ ${{fmt(Math.abs(data.profit))}} (${{sign}}${{pct}}%)`;
+          el.className = 'kpi-value ' + (data.profit >= 0 ? 'text-pos' : 'text-neg');
+        }}
+      }}
+      if (data.stockVal !== undefined) {{
+        const el = document.getElementById('kpi-stock-val');
+        if (el) el.innerText = 'NT$ ' + fmt(data.stockVal);
+      }}
+      if (data.netAsset !== undefined) {{
+        const el = document.getElementById('kpi-net-asset');
+        if (el) el.innerText = 'NT$ ' + fmt(data.netAsset);
+      }}
+      if (data.rankText && data.rankType) {{
+        const rankBadgeEl = document.getElementById('today-rank-badge');
+        if (rankBadgeEl) {{
+          rankBadgeEl.className = 'rank-badge ' + (data.rankType === 'gain' ? 'rank-gain' : (data.rankType === 'loss' ? 'rank-loss' : ''));
+          const icon = data.rankType === 'gain' ? '🏆 ' : (data.rankType === 'loss' ? '⚠️ ' : '');
+          rankBadgeEl.innerText = `${{icon}}${{data.rankText}}`;
+        }}
+      }}
+      if (data.syncTime) {{
+        const badge = document.getElementById('live-badge');
+        if (badge) badge.innerHTML = `<span class="pulse-dot"></span> 上次同步 ${{data.syncTime}}`;
+      }}
+      if (data.etfs && data.stockVal) {{
+        ['919', '56', '929', '878'].forEach(code => {{
+          const item = data.etfs[code];
+          if (item) updateEtfCard(code, item.p, item.s, item.val, item.chg, data.stockVal);
+        }});
+      }}
+    }}
+
+    // Check preloaded cache right away (0ms!)
+    if (window.__PRELOADED_LIVE) {{
+      applyLiveValues(window.__PRELOADED_LIVE);
+    }}
+
     // Live Client-Side Sync via Google Sheets JSONP (Every 5 mins)
     const SHEET_ID = '1f60MjtB1ghxHLCYQjZgtmPGzYgm7E18fJP-K1lAViIM';
 
@@ -1214,71 +1367,6 @@ html_content = f'''<!DOCTYPE html>
         const p56  = rows[7]?.c[1]?.v, s56  = rows[7]?.c[3]?.v, val56  = rows[7]?.c[4]?.v, chg56  = rows[7]?.c[9]?.v;
 
         if (liveStockVal && liveProfit !== undefined) {{
-          // 1. Update Today Profit & Prev Profit subtext
-          if (liveTodayProfit !== undefined) {{
-            const sign = liveTodayProfit >= 0 ? '+' : '-';
-            const el = document.getElementById('kpi-today-profit');
-            if (el) {{
-              el.innerText = `${{sign}}NT$ ${{fmt(Math.abs(liveTodayProfit))}}`;
-              el.className = 'kpi-value ' + (liveTodayProfit >= 0 ? 'text-pos highlight-gain' : 'text-neg');
-            }}
-          }}
-          if (livePrevProfit !== undefined) {{
-            const el = document.getElementById('kpi-prev-val');
-            if (el) {{
-              el.innerText = `NT$ ${{fmt(livePrevProfit)}}`;
-              el.className = livePrevProfit >= 0 ? 'text-pos' : 'text-neg';
-            }}
-          }}
-
-          // 2. Update Card 2: Main text = 持股獲利, subtext = 持股總市值
-          const profitMainEl = document.getElementById('kpi-profit-main');
-          if (profitMainEl) {{
-            const sign = liveProfit >= 0 ? '+' : '-';
-            profitMainEl.innerText = `${{sign}}NT$ ${{fmt(Math.abs(liveProfit))}} (${{sign}}${{liveProfitPct.toFixed(2)}}%)`;
-            profitMainEl.className = 'kpi-value ' + (liveProfit >= 0 ? 'text-pos' : 'text-neg');
-          }}
-
-          const stockValEl = document.getElementById('kpi-stock-val');
-          if (stockValEl) {{
-            stockValEl.innerText = 'NT$ ' + fmt(liveStockVal);
-          }}
-
-          // 3. Update Net Assets
-          if (liveNetAsset) {{
-            const netEl = document.getElementById('kpi-net-asset');
-            if (netEl) netEl.innerText = 'NT$ ' + fmt(liveNetAsset);
-          }}
-
-          // Helper for rendering ETF price & change badge
-          function updateEtfCard(code, p, s, val, chg) {{
-            if (!p || !s) return;
-            const pEl = document.getElementById('price-' + code);
-            const valEl = document.getElementById('val-' + code);
-            const badgeEl = document.getElementById('badge-' + code);
-            const chgEl = document.getElementById('chg-' + code);
-
-            if (pEl) pEl.innerText = p + ' 元';
-            if (valEl) valEl.innerText = 'NT$ ' + fmt(val);
-            if (badgeEl) badgeEl.innerText = ((val / liveStockVal) * 100).toFixed(1) + '%';
-            
-            if (chgEl && chg !== undefined) {{
-              const numChg = parseFloat(chg);
-              const sign = numChg >= 0 ? '+' : '';
-              const prevP = p - numChg;
-              const pct = prevP > 0 ? ((numChg / prevP) * 100).toFixed(2) : '0.00';
-              const arrow = numChg > 0 ? '▲ ' : (numChg < 0 ? '▼ ' : '');
-              const cls = numChg >= 0 ? 'text-pos' : 'text-neg';
-              chgEl.className = cls;
-              chgEl.innerText = `${{arrow}}${{sign}}${{numChg}} (${{sign}}${{pct}}%)`;
-            }}
-          }}
-
-          updateEtfCard('919', p919, s919, val919, chg919);
-          updateEtfCard('56',  p56,  s56,  val56,  chg56);
-          updateEtfCard('929', p929, s929, val929, chg929);
-          updateEtfCard('878', p878, s878, val878, chg878);
-
           // Helper for computing rank dynamically based on allRecords
           function getLiveRank(val, record) {{
             if (val > 0) {{
@@ -1301,6 +1389,7 @@ html_content = f'''<!DOCTYPE html>
 
           // Update latest record in array and redraw chart
           const lastR = allRecords[allRecords.length - 1];
+          let currentRankText = '', currentRankType = '';
           if (lastR) {{
             lastR.stock_val = liveStockVal;
             lastR.profit = liveProfit;
@@ -1311,20 +1400,8 @@ html_content = f'''<!DOCTYPE html>
               lastR.rank_type = rkInfo.type;
               lastR.rank_num = rkInfo.num;
               lastR.rank_text = rkInfo.text;
-
-              const rankBadgeEl = document.getElementById('today-rank-badge');
-              if (rankBadgeEl) {{
-                if (rkInfo.type === 'gain') {{
-                  rankBadgeEl.className = 'rank-badge rank-gain';
-                  rankBadgeEl.innerText = `🏆 ${{rkInfo.text}}`;
-                }} else if (rkInfo.type === 'loss') {{
-                  rankBadgeEl.className = 'rank-badge rank-loss';
-                  rankBadgeEl.innerText = `⚠️ ${{rkInfo.text}}`;
-                }} else {{
-                  rankBadgeEl.className = 'rank-badge';
-                  rankBadgeEl.innerText = '-';
-                }}
-              }}
+              currentRankText = rkInfo.text;
+              currentRankType = rkInfo.type;
             }}
             if (liveNetAsset) lastR.net_asset = liveNetAsset;
             drawChart();
@@ -1333,7 +1410,30 @@ html_content = f'''<!DOCTYPE html>
 
           const now = new Date();
           const timeStr = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
-          document.getElementById('live-badge').innerHTML = `<span class="pulse-dot"></span> 雲端即時連線中 · 上次同步 ${{timeStr}} (每5分鐘自動同步)`;
+
+          const snapshot = {{
+            todayProfit: liveTodayProfit,
+            prevProfit: livePrevProfit,
+            profit: liveProfit,
+            profitPct: liveProfitPct,
+            stockVal: liveStockVal,
+            netAsset: liveNetAsset,
+            rankText: currentRankText || (lastR ? lastR.rank_text : ''),
+            rankType: currentRankType || (lastR ? lastR.rank_type : ''),
+            syncTime: timeStr,
+            etfs: {{
+              '919': {{ p: p919, s: s919, val: val919, chg: chg919 }},
+              '56':  {{ p: p56,  s: s56,  val: val56,  chg: chg56 }},
+              '929': {{ p: p929, s: s929, val: val929, chg: chg929 }},
+              '878': {{ p: p878, s: s878, val: val878, chg: chg878 }}
+            }}
+          }};
+
+          // Apply and save snapshot so subsequent page opens have 0 delay
+          applyLiveValues(snapshot);
+          try {{
+            localStorage.setItem('portfolio_last_live_state', JSON.stringify(snapshot));
+          }} catch(e) {{}}
         }}
       }} catch (err) {{
         console.warn('Live sheet parse error:', err);
