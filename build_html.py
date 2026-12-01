@@ -1,7 +1,8 @@
 import json
 import os
 
-with open('/Users/10404604/.gemini/antigravity/scratch/stock-portfolio-tracker/portfolio_data.json', 'r', encoding='utf-8') as f:
+base_dir = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(base_dir, 'portfolio_data.json'), 'r', encoding='utf-8') as f:
     data = json.load(f)
 
 json_str = json.dumps(data)
@@ -37,8 +38,17 @@ profit_main_cls = "text-pos" if profit_val >= 0 else "text-neg"
 stock_val = latest_r.get('stock_val', 0)
 stock_val_str = f"NT$ {fmt_num(stock_val)}"
 
-avg_3m_div = summary.get('avg_3m_div', 295253)
+avg_3m_div = summary.get('avg_3m_div', 0)
 avg_3m_div_str = f"NT$ {fmt_num(avg_3m_div)}"
+last_3_months = sorted(summary.get('last_3_months', []))
+if last_3_months:
+    months_str = '、'.join(str(int(ym.split('-')[1])) for ym in last_3_months) + '月'
+    avg_3m_sub_text = f"近 3 次 ({months_str}) 平均每月領息"
+else:
+    avg_3m_sub_text = "近 3 次平均每月領息"
+
+total_confirmed_div = summary.get('total_confirmed_div', summary.get('dividend_up_to_now', 0))
+total_confirmed_div_str = fmt_num(total_confirmed_div)
 
 net_asset = latest_r.get('net_asset', 0)
 net_asset_str = f"NT$ {fmt_num(net_asset)}"
@@ -501,7 +511,7 @@ html_content = f'''<!DOCTYPE html>
         </div>
         <div class="kpi-value text-pos" id="kpi-3m-div">{avg_3m_div_str}</div>
         <div class="kpi-sub" style="color:var(--text-muted);" id="kpi-3m-sub">
-          <span>近 3 個月 (9、10、11月) 平均每月領息</span>
+          <span>{avg_3m_sub_text}</span>
         </div>
       </div>
 
@@ -724,7 +734,7 @@ html_content = f'''<!DOCTYPE html>
           <p style="color:var(--text-muted);font-size:13px;margin-top:4px;">最新月份領息在最上方 · 統計各月份實際入帳股息、每檔 ETF 配發單價與領取金額</p>
         </div>
         <div style="font-size:14px; font-weight:700; color:var(--tw-red);">
-          累計總入帳股息：NT$ 4,483,866 元
+          累計已確認總股息：NT$ {total_confirmed_div_str} 元
         </div>
       </div>
       
@@ -1219,11 +1229,17 @@ html_content = f'''<!DOCTYPE html>
       const tb = document.getElementById('monthlyTableBody');
       tb.innerHTML = '';
 
+      // Compute cumulative dividends forward (oldest to newest)
+      const sortedAsc = [...monthlyRecords].sort((a, b) => a.ym.localeCompare(b.ym));
+      const cumMap = {{}};
+      let runningCum = 0;
+      sortedAsc.forEach(m => {{
+        runningCum += m.total_div;
+        cumMap[m.ym] = runningCum;
+      }});
+
       // Sort descending by ym (最新在最上面)
       const sortedM = [...monthlyRecords].sort((a, b) => b.ym.localeCompare(a.ym));
-      
-      // Compute running cumulative dividends backwards
-      let runningCum = summary.dividend_up_to_now || 4483866;
       
       sortedM.forEach(m => {{
         const tr = document.createElement('tr');
@@ -1240,10 +1256,9 @@ html_content = f'''<!DOCTYPE html>
           <td style="color:var(--c-56);">${{d56}}</td>
           <td style="color:var(--c-929);">${{d929}}</td>
           <td style="color:var(--c-878);">${{d878}}</td>
-          <td style="font-weight:600; color:var(--text);">${{fmt(runningCum)}}</td>
+          <td style="font-weight:600; color:var(--text);">${{fmt(cumMap[m.ym])}}</td>
         `;
         tb.appendChild(tr);
-        runningCum -= m.total_div;
       }});
     }}
 
@@ -1469,7 +1484,7 @@ html_content = f'''<!DOCTYPE html>
 </html>
 '''
 
-output_path = '/Users/10404604/.gemini/antigravity/scratch/stock-portfolio-tracker/index.html'
+output_path = os.path.join(base_dir, 'index.html')
 with open(output_path, 'w', encoding='utf-8') as f:
     f.write(html_content)
 

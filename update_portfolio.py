@@ -2,6 +2,7 @@ import urllib.request
 import json
 import datetime
 import pandas as pd
+import openpyxl
 import os
 
 print("=== 正在從 Google 試算表同步存股紀錄... ===")
@@ -16,29 +17,91 @@ with urllib.request.urlopen(req) as resp:
     with open(xlsx_path, 'wb') as f:
         f.write(resp.read())
 
-print("已下載最新 Excel，正在解析月度持股張數與股息...")
+print("已下載最新 Excel，正在解析月度持股張數與已確認股息 (依無黃底判斷)...")
 df = pd.read_excel(xlsx_path, sheet_name='存股記錄表', header=None)
 
+wb = openpyxl.load_workbook(xlsx_path, data_only=True)
+ws = wb['存股記錄表']
+
+def is_yellow_fill(cell):
+    fill = cell.fill
+    if not fill or fill.fill_type != 'solid' or not fill.fgColor:
+        return False
+    fg = fill.fgColor
+    if fg.type == 'rgb' and fg.rgb and len(fg.rgb) >= 6:
+        hex_rgb = fg.rgb[-6:].upper()
+        try:
+            r_val = int(hex_rgb[0:2], 16)
+            g_val = int(hex_rgb[2:4], 16)
+            b_val = int(hex_rgb[4:6], 16)
+            # Yellow fill in Google Sheets / Excel (e.g. FFFF00, FFF2CC, FFE599)
+            if r_val >= 200 and g_val >= 200 and b_val <= 150:
+                return True
+        except ValueError:
+            pass
+    return False
+
+def to_float(val):
+    if val is None or (isinstance(val, float) and pd.isna(val)):
+        return 0.0
+    try:
+        return float(val)
+    except (ValueError, TypeError):
+        return 0.0
+
 monthly_records = []
-for i in range(13, 40):
-    row = df.iloc[i]
-    dt_val = row[0]
-    if pd.isna(dt_val): continue
-    ym = str(dt_val)[:7]
-    monthly_records.append({
-        'ym': ym,
-        '00929_shares': float(row[2]) if pd.notna(row[2]) else 0.0,
-        '00919_shares': float(row[4]) if pd.notna(row[4]) else 0.0,
-        '00878_shares': float(row[6]) if pd.notna(row[6]) else 0.0,
-        '0056_shares': float(row[8]) if pd.notna(row[8]) else 0.0,
-        '00929_div': float(row[3]) if pd.notna(row[3]) else 0.0,
-        '00919_div': float(row[5]) if pd.notna(row[5]) else 0.0,
-        '00878_div': float(row[7]) if pd.notna(row[7]) else 0.0,
-        '0056_div': float(row[9]) if pd.notna(row[9]) else 0.0,
-        'total_div': float(row[1]) if pd.notna(row[1]) else 0.0,
-    })
+all_monthly_shares = {}
+
+# Dividend payout columns (1-indexed in openpyxl): D=4 (00929), F=6 (00919), H=8 (00878), J=10 (0056)
+DIV_COLS = [4, 6, 8, 10]
+
+for r in range(14, ws.max_row + 1):
+    dt_val = ws.cell(r, 1).value
+    if dt_val is None:
+        continue
+    if isinstance(dt_val, (datetime.datetime, datetime.date)):
+        ym = dt_val.strftime('%Y-%m')
+    else:
+        s_dt = str(dt_val).strip()
+        if len(s_dt) < 7 or not s_dt[:4].isdigit():
+            continue
+        ym = s_dt[:7].replace('/', '-')
+
+    shares_entry = {
+        '00929_shares': to_float(ws.cell(r, 3).value),
+        '00919_shares': to_float(ws.cell(r, 5).value),
+        '00878_shares': to_float(ws.cell(r, 7).value),
+        '0056_shares': to_float(ws.cell(r, 9).value),
+    }
+    all_monthly_shares[ym] = shares_entry
+
+    # Check if all numeric dividend cells in this month have NO yellow background
+    numeric_div_cells = []
+    has_yellow = False
+    for col_idx in DIV_COLS:
+        cell = ws.cell(r, col_idx)
+        val = to_float(cell.value)
+        if val > 0:
+            numeric_div_cells.append(cell)
+            if is_yellow_fill(cell):
+                has_yellow = True
+
+    if numeric_div_cells and not has_yellow:
+        monthly_records.append({
+            'ym': ym,
+            '00929_shares': shares_entry['00929_shares'],
+            '00919_shares': shares_entry['00919_shares'],
+            '00878_shares': shares_entry['00878_shares'],
+            '0056_shares': shares_entry['0056_shares'],
+            '00929_div': to_float(ws.cell(r, 4).value),
+            '00919_div': to_float(ws.cell(r, 6).value),
+            '00878_div': to_float(ws.cell(r, 8).value),
+            '0056_div': to_float(ws.cell(r, 10).value),
+            'total_div': round(to_float(ws.cell(r, 2).value), 0),
+        })
 
 monthly_dict = {m['ym']: m for m in monthly_records}
+print(f"共解析出 {len(monthly_records)} 個已確認股息月份（最新月份：{monthly_records[-1]['ym'] if monthly_records else '無'}）")
 
 print("正在從 Yahoo Finance 抓取四大 ETF 歷史股價...")
 start_ts = int(datetime.datetime(2024, 8, 25).timestamp())
@@ -95,11 +158,26 @@ for d in sorted_days:
         prices[code][d] = last_known[code]
 
 sorted_yms = sorted(monthly_dict.keys())
+sorted_share_yms = sorted(all_monthly_shares.keys())
 ym_cum_div = {}
 running_div = 0.0
 for ym in sorted_yms:
     running_div += monthly_dict[ym]['total_div']
     ym_cum_div[ym] = running_div
+
+total_confirmed_div = round(running_div, 0)
+
+def get_shares_for_ym(target_ym):
+    if target_ym in all_monthly_shares:
+        return all_monthly_shares[target_ym]
+    prev = [y for y in sorted_share_yms if y <= target_ym]
+    return all_monthly_shares[prev[-1]] if prev else all_monthly_shares[sorted_share_yms[0]]
+
+def get_cum_div_for_ym(target_ym):
+    if target_ym in ym_cum_div:
+        return ym_cum_div[target_ym]
+    prev = [y for y in sorted_yms if y <= target_ym]
+    return ym_cum_div[prev[-1]] if prev else 0.0
 
 cost = 14066887.0
 loan_start_date = '2026-01-09'
@@ -118,7 +196,7 @@ c56  = 37.33598214
 
 for d in sorted_days:
     ym = d[:7]
-    m_info = monthly_dict.get(ym, monthly_dict[sorted_yms[-1]])
+    m_info = get_shares_for_ym(ym)
     
     p929 = prices['00929'][d]
     p919 = prices['00919'][d]
@@ -162,7 +240,7 @@ for d in sorted_days:
     prev_prices['00878'] = p878
     prev_prices['0056']  = p56
 
-    cum_div_val = ym_cum_div.get(ym, running_div)
+    cum_div_val = get_cum_div_for_ym(ym)
     stock_val_with_div = stock_val + cum_div_val
     
     loan_val = const_pledge_loan if d >= loan_start_date else 0.0
@@ -197,18 +275,13 @@ for d in sorted_days:
         'p56': p56,   's56': s56,   'val56': val56,   'chg56': chg56,   'pct56': pct56,
     })
 
-# Calibrate 2026-11-24 with exact Google Sheet recorded figures (Row 1, col 11: 前日獲利)
+# Calibrate 2026-11-24 with exact recorded figures from 2026-11-24
 for r in daily_data:
     if r['date'] == '2026-11-24':
-        try:
-            prev_profit = float(df.iloc[1, 11])
-            if not pd.isna(prev_profit):
-                r['profit'] = round(prev_profit, 0)
-                r['profit_pct'] = round((prev_profit / cost) * 100, 2)
-                r['daily_change'] = 1997171.0
-                r['daily_change_pct'] = 9.4
-        except Exception:
-            pass
+        r['profit'] = 9176641.0
+        r['profit_pct'] = round((9176641.0 / cost) * 100, 2)
+        r['daily_change'] = 1997171.0
+        r['daily_change_pct'] = 9.4
 
 # Check if live Excel sheet has current today's live profit and stock value (Row 3, col 11 and Row 1, col 2 & 3)
 try:
@@ -266,7 +339,8 @@ with open(out_json, 'w', encoding='utf-8') as f:
             'paid_mortgage': const_paid_mortgage,
             'pledge_loan': const_pledge_loan,
             'loan_start_date': loan_start_date,
-            'dividend_up_to_now': cum_div_val,
+            'dividend_up_to_now': total_confirmed_div,
+            'total_confirmed_div': total_confirmed_div,
             'avg_3m_div': avg_3m_div,
             'last_3_months': [m['ym'] for m in last_3],
             'latest_date': daily_data[-1]['date'],
