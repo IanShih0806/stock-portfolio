@@ -1650,6 +1650,7 @@ html_content = f'''<!DOCTYPE html>
           divHitAreas.push({{ x, y: refY, m, idx }});
         }});
 
+        const endLabels = [];
         activeEtfs.forEach(etf => {{
           const pts = [];
           items.forEach((m, idx) => {{
@@ -1710,13 +1711,25 @@ html_content = f'''<!DOCTYPE html>
                 divCtx.fillText(txt, pt.x, pt.y - 10);
               }}
             }} else if (i === pts.length - 1) {{
-              // Label the latest point of each ETF on the right when comparing all 4
-              divCtx.fillStyle = etf.color;
-              divCtx.font = 'bold 11px sans-serif';
-              divCtx.textAlign = 'left';
-              divCtx.fillText(etf.code, pt.x + 8, pt.y + 4);
+              endLabels.push({{ code: etf.code, color: etf.color, x: pt.x + 8, y: pt.y + 4 }});
             }}
           }});
+        }});
+
+        // De-overlap right-edge labels when comparing all 4 ETFs
+        if (endLabels.length > 1) {{
+          endLabels.sort((a, b) => a.y - b.y);
+          for (let i = 1; i < endLabels.length; i++) {{
+            if (Math.abs(endLabels[i].x - endLabels[i - 1].x) < 42 && (endLabels[i].y - endLabels[i - 1].y) < 14) {{
+              endLabels[i].y = endLabels[i - 1].y + 14;
+            }}
+          }}
+        }}
+        endLabels.forEach(lb => {{
+          divCtx.fillStyle = lb.color;
+          divCtx.font = 'bold 11px sans-serif';
+          divCtx.textAlign = 'left';
+          divCtx.fillText(lb.code, lb.x, lb.y);
         }});
       }}
     }}
