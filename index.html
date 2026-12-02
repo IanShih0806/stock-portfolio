@@ -265,7 +265,7 @@
     }
 
     /* Tooltip */
-    #chart-tooltip {
+    #chart-tooltip, #div-chart-tooltip {
       position: absolute;
       background: rgba(15, 23, 42, 0.95);
       border: 1px solid var(--card-border);
@@ -278,6 +278,49 @@
       z-index: 10;
       backdrop-filter: blur(4px);
       min-width: 250px;
+    }
+    .div-chart-box {
+      background: #0f172a;
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .div-chart-wrapper {
+      width: 100%;
+      height: 380px;
+      position: relative;
+    }
+    .div-sub-controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      min-height: 32px;
+    }
+    .etf-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+    .div-legend {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .div-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
     }
     .tt-date { font-weight: 700; color: #fff; margin-bottom: 8px; border-bottom: 1px solid #334155; padding-bottom: 4px; }
     .tt-row { display: flex; justify-content: space-between; margin-bottom: 4px; }
@@ -642,7 +685,7 @@
       </div>
     </div>
 
-    <!-- Monthly Dividends List Section (最新在最上面列表呈現) -->
+    <!-- Monthly Dividends List Section (最新在最上面列表呈現 + 趨勢圖) -->
     <div class="table-section" id="monthly-section">
       <div class="table-header">
         <div>
@@ -651,6 +694,41 @@
         </div>
         <div style="font-size:14px; font-weight:700; color:var(--tw-red);">
           累計已確認總股息：NT$ 5,175,866 元
+        </div>
+      </div>
+
+      <!-- Dividend Trend Chart -->
+      <div class="div-chart-box">
+        <div class="chart-controls">
+          <div class="pill-group" id="div-mode-pills">
+            <button class="pill highlight active" id="btn-div-monthly" onclick="setDivMode('monthly_total')">📊 每月總領息趨勢</button>
+            <button class="pill highlight" id="btn-div-dps" onclick="setDivMode('etf_dps')">🪙 各檔股息數字趨勢 (元)</button>
+            <button class="pill" id="btn-div-amount" onclick="setDivMode('etf_amount')">💰 各檔領取金額趨勢</button>
+            <button class="pill" id="btn-div-cum" onclick="setDivMode('cum_div')">📈 累計領息趨勢</button>
+          </div>
+          <div class="pill-group" id="div-range-pills">
+            <button class="pill" onclick="setDivRange('6m', this)">近6個月</button>
+            <button class="pill" onclick="setDivRange('1y', this)">近1年</button>
+            <button class="pill" onclick="setDivRange('2025', this)">2025年</button>
+            <button class="pill" onclick="setDivRange('2026', this)">2026年</button>
+            <button class="pill active" onclick="setDivRange('all', this)">全部 (All)</button>
+          </div>
+        </div>
+
+        <div class="div-sub-controls">
+          <div class="pill-group" id="div-etf-pills" style="display:none; background:#1e293b;">
+            <button class="pill active" id="btn-etf-all" onclick="setDivEtf('all')">全部 4 檔比較</button>
+            <button class="pill" id="btn-etf-00919" onclick="setDivEtf('00919')"><span class="etf-dot" style="background:#38bdf8;"></span>00919</button>
+            <button class="pill" id="btn-etf-0056" onclick="setDivEtf('0056')"><span class="etf-dot" style="background:#fb923c;"></span>0056</button>
+            <button class="pill" id="btn-etf-00929" onclick="setDivEtf('00929')"><span class="etf-dot" style="background:#a78bfa;"></span>00929</button>
+            <button class="pill" id="btn-etf-00878" onclick="setDivEtf('00878')"><span class="etf-dot" style="background:#2dd4bf;"></span>00878</button>
+          </div>
+          <div class="div-legend" id="div-chart-legend"></div>
+        </div>
+
+        <div class="div-chart-wrapper">
+          <canvas id="divChart"></canvas>
+          <div id="div-chart-tooltip"></div>
         </div>
       </div>
       
@@ -1035,6 +1113,7 @@
 
     window.addEventListener('resize', () => {
       drawChart();
+      drawDivChart();
     });
 
     // Table Sorting Functionality
@@ -1177,6 +1256,452 @@
         tb.appendChild(tr);
       });
     }
+
+    // ===== Monthly Dividend Trend Chart =====
+    const divCanvas = document.getElementById('divChart');
+    const divCtx = divCanvas.getContext('2d');
+    const divTooltip = document.getElementById('div-chart-tooltip');
+
+    let divMode = 'monthly_total';
+    let divRange = 'all';
+    let divEtf = 'all';
+    let divHitAreas = [];
+
+    const DIV_ETF_CONFIG = [
+      { code: '00919', label: '00919 群益台灣精選高息', color: '#38bdf8' },
+      { code: '0056',  label: '0056 元大高股息',       color: '#fb923c' },
+      { code: '00929', label: '00929 復華台灣科技優息', color: '#a78bfa' },
+      { code: '00878', label: '00878 國泰永續高股息',   color: '#2dd4bf' }
+    ];
+
+    // Precompute enriched chronological monthly series (cumulative & 3M MA & per-ETF NT$)
+    const enrichedMonthly = (() => {
+      const asc = [...monthlyRecords].sort((a, b) => a.ym.localeCompare(b.ym));
+      let cum = 0;
+      return asc.map((m, idx) => {
+        cum += m.total_div;
+        const winStart = Math.max(0, idx - 2);
+        let sumWin = 0;
+        for (let j = winStart; j <= idx; j++) sumWin += asc[j].total_div;
+        const ma3 = Math.round(sumWin / (idx - winStart + 1));
+        return {
+          ...m,
+          cum_div: cum,
+          ma3: ma3,
+          amt_00919: Math.round((m['00919_div'] || 0) * (m['00919_shares'] || 0) * 1000),
+          amt_0056:  Math.round((m['0056_div']  || 0) * (m['0056_shares']  || 0) * 1000),
+          amt_00929: Math.round((m['00929_div'] || 0) * (m['00929_shares'] || 0) * 1000),
+          amt_00878: Math.round((m['00878_div'] || 0) * (m['00878_shares'] || 0) * 1000),
+        };
+      });
+    })();
+
+    function getFilteredMonthly() {
+      const total = enrichedMonthly.length;
+      if (divRange === '6m') return enrichedMonthly.slice(Math.max(0, total - 6));
+      if (divRange === '1y') return enrichedMonthly.slice(Math.max(0, total - 12));
+      if (divRange === '2025') return enrichedMonthly.filter(m => m.ym.startsWith('2025'));
+      if (divRange === '2026') return enrichedMonthly.filter(m => m.ym.startsWith('2026'));
+      return [...enrichedMonthly];
+    }
+
+    function setDivMode(mode) {
+      divMode = mode;
+      document.querySelectorAll('#div-mode-pills .pill').forEach(b => b.classList.remove('active'));
+      const map = {
+        'monthly_total': 'btn-div-monthly',
+        'etf_dps': 'btn-div-dps',
+        'etf_amount': 'btn-div-amount',
+        'cum_div': 'btn-div-cum'
+      };
+      const btn = document.getElementById(map[mode]);
+      if (btn) btn.classList.add('active');
+
+      const etfBar = document.getElementById('div-etf-pills');
+      if (etfBar) {
+        etfBar.style.display = (mode === 'etf_dps' || mode === 'etf_amount') ? 'flex' : 'none';
+      }
+      drawDivChart();
+    }
+
+    function setDivRange(range, el) {
+      divRange = range;
+      document.querySelectorAll('#div-range-pills .pill').forEach(b => b.classList.remove('active'));
+      if (el) el.classList.add('active');
+      drawDivChart();
+    }
+
+    function setDivEtf(code) {
+      divEtf = code;
+      document.querySelectorAll('#div-etf-pills .pill').forEach(b => b.classList.remove('active'));
+      const btn = document.getElementById('btn-etf-' + code);
+      if (btn) btn.classList.add('active');
+      drawDivChart();
+    }
+
+    function updateDivLegend() {
+      const leg = document.getElementById('div-chart-legend');
+      if (!leg) return;
+      if (divMode === 'monthly_total') {
+        leg.innerHTML = `
+          <span class="div-legend-item"><span style="display:inline-block;width:12px;height:10px;border-radius:2px;background:#f87171;"></span>當月領息總額</span>
+          <span class="div-legend-item"><span style="display:inline-block;width:16px;height:2px;background:#fbbf24;"></span>近 3 個月移動平均趨勢線</span>
+        `;
+      } else if (divMode === 'cum_div') {
+        leg.innerHTML = `
+          <span class="div-legend-item"><span style="display:inline-block;width:14px;height:3px;background:#f87171;"></span>累計已確認領息總額 (NT$)</span>
+        `;
+      } else {
+        const unitNote = divMode === 'etf_dps' ? '每檔配息單價 (元/股 · 僅連接實際配息月份)' : '每檔單次領取股息金額 (NT$ · 僅連接實際配息月份)';
+        leg.innerHTML = `<span style="color:var(--text-muted);">${unitNote}</span>`;
+      }
+    }
+
+    function setupDivCanvasDPI() {
+      const rect = divCanvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      divCanvas.width = rect.width * dpr;
+      divCanvas.height = rect.height * dpr;
+      divCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function drawDivChart() {
+      if (!divCanvas) return;
+      updateDivLegend();
+      setupDivCanvasDPI();
+
+      const rect = divCanvas.getBoundingClientRect();
+      const W = rect.width;
+      const H = rect.height;
+      divCtx.clearRect(0, 0, W, H);
+      divHitAreas = [];
+
+      const items = getFilteredMonthly();
+      if (!items.length) return;
+
+      const padLeft = 78;
+      const padRight = 56;
+      const padTop = 32;
+      const padBottom = 42;
+      const plotW = W - padLeft - padRight;
+      const plotH = H - padTop - padBottom;
+      const n = items.length;
+      const xForIdx = (idx) => n === 1 ? (padLeft + plotW / 2) : (padLeft + (idx / (n - 1)) * plotW);
+
+      // Determine Y bounds
+      let maxY = 0;
+      if (divMode === 'monthly_total') {
+        maxY = Math.max(...items.map(m => Math.max(m.total_div, m.ma3))) * 1.15;
+      } else if (divMode === 'cum_div') {
+        maxY = Math.max(...items.map(m => m.cum_div)) * 1.1;
+      } else if (divMode === 'etf_dps') {
+        const codes = divEtf === 'all' ? DIV_ETF_CONFIG.map(e => e.code) : [divEtf];
+        items.forEach(m => codes.forEach(c => {
+          const v = m[c + '_div'] || 0;
+          if (v > maxY) maxY = v;
+        }));
+        maxY = Math.max(maxY * 1.18, 0.2);
+      } else if (divMode === 'etf_amount') {
+        const codes = divEtf === 'all' ? DIV_ETF_CONFIG.map(e => e.code) : [divEtf];
+        items.forEach(m => codes.forEach(c => {
+          const v = m['amt_' + c] || 0;
+          if (v > maxY) maxY = v;
+        }));
+        maxY = Math.max(maxY * 1.18, 10000);
+      }
+      const minY = 0;
+      const yForVal = (val) => padTop + plotH - (plotH * ((val - minY) / (maxY - minY || 1)));
+
+      // Grid & Y Axis labels
+      divCtx.strokeStyle = '#1e293b';
+      divCtx.lineWidth = 1;
+      divCtx.fillStyle = '#94a3b8';
+      divCtx.font = '11px sans-serif';
+      divCtx.textAlign = 'right';
+
+      const gridSteps = 5;
+      for (let i = 0; i <= gridSteps; i++) {
+        const yVal = minY + (maxY - minY) * (i / gridSteps);
+        const yPos = padTop + plotH - (plotH * (i / gridSteps));
+
+        divCtx.beginPath();
+        divCtx.moveTo(padLeft, yPos);
+        divCtx.lineTo(W - padRight, yPos);
+        divCtx.stroke();
+
+        let label = '';
+        if (divMode === 'etf_dps') {
+          label = yVal.toFixed(2) + ' 元';
+        } else if (yVal >= 10000) {
+          label = (yVal / 10000).toFixed(yVal >= 100000 ? 0 : 1) + ' 萬';
+        } else {
+          label = Math.round(yVal).toLocaleString('en-US');
+        }
+        divCtx.fillText(label, padLeft - 10, yPos + 4);
+      }
+
+      // X Axis Month labels
+      divCtx.textAlign = 'center';
+      divCtx.fillStyle = '#94a3b8';
+      const maxXLabels = Math.min(n, Math.max(4, Math.floor(plotW / 72)));
+      const stepX = n <= maxXLabels ? 1 : Math.ceil((n - 1) / (maxXLabels - 1));
+      for (let i = 0; i < n; i += stepX) {
+        divCtx.fillText(items[i].ym, xForIdx(i), H - 14);
+      }
+      if (n > 1 && ((n - 1) % stepX !== 0)) {
+        const lastX = xForIdx(n - 1);
+        const prevShownIdx = Math.floor((n - 1) / stepX) * stepX;
+        if (lastX - xForIdx(prevShownIdx) > 52) {
+          divCtx.fillText(items[n - 1].ym, lastX, H - 14);
+        }
+      }
+
+      // Plot according to mode
+      if (divMode === 'monthly_total') {
+        const barW = Math.min(34, Math.max(8, (plotW / Math.max(n, 1)) * 0.56));
+        items.forEach((m, idx) => {
+          const x = xForIdx(idx);
+          const y = yForVal(m.total_div);
+          const h = (padTop + plotH) - y;
+
+          const grad = divCtx.createLinearGradient(0, y, 0, padTop + plotH);
+          grad.addColorStop(0, '#f87171');
+          grad.addColorStop(1, 'rgba(239, 68, 68, 0.28)');
+          divCtx.fillStyle = grad;
+
+          // Rounded top bar
+          const r = Math.min(4, barW / 2, h);
+          divCtx.beginPath();
+          divCtx.moveTo(x - barW / 2, padTop + plotH);
+          divCtx.lineTo(x - barW / 2, y + r);
+          divCtx.quadraticCurveTo(x - barW / 2, y, x - barW / 2 + r, y);
+          divCtx.lineTo(x + barW / 2 - r, y);
+          divCtx.quadraticCurveTo(x + barW / 2, y, x + barW / 2, y + r);
+          divCtx.lineTo(x + barW / 2, padTop + plotH);
+          divCtx.closePath();
+          divCtx.fill();
+
+          if (n <= 15) {
+            divCtx.fillStyle = '#fca5a5';
+            divCtx.font = 'bold 10px sans-serif';
+            divCtx.textAlign = 'center';
+            divCtx.fillText((m.total_div / 10000).toFixed(1) + '萬', x, y - 6);
+          }
+
+          divHitAreas.push({ x, y, m, idx });
+        });
+
+        // Overlay 3-Month Moving Average trend line
+        divCtx.save();
+        divCtx.beginPath();
+        items.forEach((m, idx) => {
+          const x = xForIdx(idx);
+          const y = yForVal(m.ma3);
+          if (idx === 0) divCtx.moveTo(x, y);
+          else divCtx.lineTo(x, y);
+        });
+        divCtx.strokeStyle = '#fbbf24';
+        divCtx.lineWidth = 2.5;
+        divCtx.stroke();
+
+        items.forEach((m, idx) => {
+          const x = xForIdx(idx);
+          const y = yForVal(m.ma3);
+          divCtx.beginPath();
+          divCtx.arc(x, y, 3, 0, Math.PI * 2);
+          divCtx.fillStyle = '#fbbf24';
+          divCtx.fill();
+        });
+        divCtx.restore();
+
+      } else if (divMode === 'cum_div') {
+        const mainColor = '#f87171';
+        const grad = divCtx.createLinearGradient(0, padTop, 0, padTop + plotH);
+        grad.addColorStop(0, mainColor + '77');
+        grad.addColorStop(1, mainColor + '08');
+
+        divCtx.beginPath();
+        items.forEach((m, idx) => {
+          const x = xForIdx(idx);
+          const y = yForVal(m.cum_div);
+          if (idx === 0) divCtx.moveTo(x, y);
+          else divCtx.lineTo(x, y);
+          divHitAreas.push({ x, y, m, idx });
+        });
+        divCtx.strokeStyle = mainColor;
+        divCtx.lineWidth = 2.8;
+        divCtx.stroke();
+
+        divCtx.lineTo(xForIdx(n - 1), padTop + plotH);
+        divCtx.lineTo(xForIdx(0), padTop + plotH);
+        divCtx.closePath();
+        divCtx.fillStyle = grad;
+        divCtx.fill();
+
+        // Dots
+        items.forEach((m, idx) => {
+          const x = xForIdx(idx);
+          const y = yForVal(m.cum_div);
+          divCtx.beginPath();
+          divCtx.arc(x, y, 3.2, 0, Math.PI * 2);
+          divCtx.fillStyle = '#fca5a5';
+          divCtx.fill();
+        });
+
+      } else {
+        // etf_dps or etf_amount
+        const activeEtfs = divEtf === 'all'
+          ? DIV_ETF_CONFIG
+          : DIV_ETF_CONFIG.filter(e => e.code === divEtf);
+
+        // Register hit area for every month X column
+        items.forEach((m, idx) => {
+          const x = xForIdx(idx);
+          let refY = padTop + plotH / 2;
+          if (activeEtfs.length === 1) {
+            const c = activeEtfs[0].code;
+            const v = divMode === 'etf_dps' ? (m[c + '_div'] || 0) : (m['amt_' + c] || 0);
+            if (v > 0) refY = yForVal(v);
+          }
+          divHitAreas.push({ x, y: refY, m, idx });
+        });
+
+        activeEtfs.forEach(etf => {
+          const pts = [];
+          items.forEach((m, idx) => {
+            const val = divMode === 'etf_dps' ? (m[etf.code + '_div'] || 0) : (m['amt_' + etf.code] || 0);
+            if (val > 0) {
+              pts.push({ x: xForIdx(idx), y: yForVal(val), val, ym: m.ym });
+            }
+          });
+          if (!pts.length) return;
+
+          // If single ETF focused, draw glowing area under its curve
+          if (activeEtfs.length === 1 && pts.length > 1) {
+            const grad = divCtx.createLinearGradient(0, padTop, 0, padTop + plotH);
+            grad.addColorStop(0, etf.color + '55');
+            grad.addColorStop(1, etf.color + '05');
+            divCtx.beginPath();
+            pts.forEach((pt, i) => {
+              if (i === 0) divCtx.moveTo(pt.x, pt.y);
+              else divCtx.lineTo(pt.x, pt.y);
+            });
+            divCtx.lineTo(pts[pts.length - 1].x, padTop + plotH);
+            divCtx.lineTo(pts[0].x, padTop + plotH);
+            divCtx.closePath();
+            divCtx.fillStyle = grad;
+            divCtx.fill();
+          }
+
+          // Connecting line
+          divCtx.beginPath();
+          pts.forEach((pt, i) => {
+            if (i === 0) divCtx.moveTo(pt.x, pt.y);
+            else divCtx.lineTo(pt.x, pt.y);
+          });
+          divCtx.strokeStyle = etf.color;
+          divCtx.lineWidth = activeEtfs.length === 1 ? 3 : 2.4;
+          divCtx.stroke();
+
+          // Dots & labels
+          pts.forEach((pt, i) => {
+            divCtx.beginPath();
+            divCtx.arc(pt.x, pt.y, activeEtfs.length === 1 ? 4.5 : 3.8, 0, Math.PI * 2);
+            divCtx.fillStyle = etf.color;
+            divCtx.fill();
+            divCtx.lineWidth = 1.5;
+            divCtx.strokeStyle = '#0f172a';
+            divCtx.stroke();
+
+            if (activeEtfs.length === 1) {
+              // Label every point when viewing single ETF (skip crowded ones if >16 points)
+              const showLabel = pts.length <= 16 || i % 2 === 0 || i === pts.length - 1;
+              if (showLabel) {
+                divCtx.fillStyle = '#f8fafc';
+                divCtx.font = 'bold 11px sans-serif';
+                divCtx.textAlign = 'center';
+                const txt = divMode === 'etf_dps'
+                  ? Number(pt.val.toFixed(3)) + '元'
+                  : (pt.val / 10000).toFixed(1) + '萬';
+                divCtx.fillText(txt, pt.x, pt.y - 10);
+              }
+            } else if (i === pts.length - 1) {
+              // Label the latest point of each ETF on the right when comparing all 4
+              divCtx.fillStyle = etf.color;
+              divCtx.font = 'bold 11px sans-serif';
+              divCtx.textAlign = 'left';
+              divCtx.fillText(etf.code, pt.x + 8, pt.y + 4);
+            }
+          });
+        });
+      }
+    }
+
+    // Hover Tooltip for Dividend Trend Chart
+    divCanvas.addEventListener('mousemove', (e) => {
+      const rect = divCanvas.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      if (!divHitAreas.length) return;
+
+      let closest = divHitAreas[0];
+      let minDx = Math.abs(mouseX - closest.x);
+      for (let pt of divHitAreas) {
+        const dx = Math.abs(mouseX - pt.x);
+        if (dx < minDx) {
+          minDx = dx;
+          closest = pt;
+        }
+      }
+
+      if (minDx < 36) {
+        const m = closest.m;
+        divTooltip.style.display = 'block';
+        const tipW = 265;
+        const leftPos = (closest.x + 18 + tipW > rect.width) ? Math.max(10, closest.x - tipW - 14) : (closest.x + 16);
+        divTooltip.style.left = leftPos + 'px';
+        divTooltip.style.top = Math.max(10, Math.min(rect.height - 210, closest.y - 40)) + 'px';
+
+        let etfRows = '';
+        DIV_ETF_CONFIG.forEach(etf => {
+          const dps = m[etf.code + '_div'] || 0;
+          const amt = m['amt_' + etf.code] || 0;
+          const sh = m[etf.code + '_shares'] || 0;
+          if (dps > 0) {
+            etfRows += `
+              <div class="tt-row" style="color:${etf.color};">
+                <span class="tt-label" style="color:${etf.color};">● ${etf.code} (${dps}元 × ${sh}張):</span>
+                <span class="tt-val">NT$ ${fmt(amt)}</span>
+              </div>
+            `;
+          }
+        });
+
+        divTooltip.innerHTML = `
+          <div class="tt-date">📅 ${m.ym} 配息明細</div>
+          <div class="tt-row">
+            <span class="tt-label">💵 當月總領息:</span>
+            <span class="tt-val text-pos">+NT$ ${fmt(m.total_div)}</span>
+          </div>
+          <div class="tt-row">
+            <span class="tt-label">📈 近3個月移動平均:</span>
+            <span class="tt-val" style="color:#fbbf24;">NT$ ${fmt(m.ma3)}</span>
+          </div>
+          <div class="tt-row">
+            <span class="tt-label">🏆 當期累計已領息:</span>
+            <span class="tt-val" style="color:var(--primary);">NT$ ${fmt(m.cum_div)}</span>
+          </div>
+          <div style="border-top:1px solid #334155; margin:6px 0; padding-top:5px;">
+            ${etfRows || '<div class="tt-row"><span class="tt-label">當月無配息紀錄</span></div>'}
+          </div>
+        `;
+      } else {
+        divTooltip.style.display = 'none';
+      }
+    });
+
+    divCanvas.addEventListener('mouseleave', () => {
+      divTooltip.style.display = 'none';
+    });
 
     // Export CSV (含排名)
     function exportCSV() {
@@ -1389,6 +1914,7 @@
     drawChart();
     applySortAndRender();
     renderMonthlyTable();
+    drawDivChart();
 
     // Trigger initial live sync and schedule every 5 minutes (300,000 ms)
     syncLiveSheet(false);
