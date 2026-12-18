@@ -785,8 +785,9 @@ html_content = f'''<!DOCTYPE html>
       <div class="div-chart-box">
         <div class="chart-controls">
           <div class="pill-group" id="div-mode-pills">
-            <button class="pill highlight active" id="btn-div-monthly" onclick="setDivMode('monthly_total')">📊 每月總領息趨勢</button>
-            <button class="pill highlight" id="btn-div-dps" onclick="setDivMode('etf_dps')">🪙 各檔股息數字趨勢 (元)</button>
+            <button class="pill highlight active" id="btn-div-ma3" onclick="setDivMode('ma3_trend')">🔥 近3個月平均趨勢</button>
+            <button class="pill" id="btn-div-monthly" onclick="setDivMode('monthly_total')">📊 每月總領息趨勢</button>
+            <button class="pill" id="btn-div-dps" onclick="setDivMode('etf_dps')">🪙 各檔股息數字趨勢 (元)</button>
             <button class="pill" id="btn-div-amount" onclick="setDivMode('etf_amount')">💰 各檔領取金額趨勢</button>
             <button class="pill" id="btn-div-cum" onclick="setDivMode('cum_div')">📈 累計領息趨勢</button>
           </div>
@@ -1346,7 +1347,7 @@ html_content = f'''<!DOCTYPE html>
     const divCtx = divCanvas.getContext('2d');
     const divTooltip = document.getElementById('div-chart-tooltip');
 
-    let divMode = 'monthly_total';
+    let divMode = 'ma3_trend';
     let divRange = 'all';
     let divEtf = 'all';
     let divHitAreas = [];
@@ -1358,41 +1359,85 @@ html_content = f'''<!DOCTYPE html>
       {{ code: '00878', label: '00878 國泰永續高股息',   color: '#2dd4bf' }}
     ];
 
-    // Precompute enriched chronological monthly series (cumulative & 3M MA & per-ETF NT$)
+    // Precompute enriched chronological monthly series (cumulative & strict 3M rolling window & per-ETF NT$)
     const enrichedMonthly = (() => {{
       const asc = [...monthlyRecords].sort((a, b) => a.ym.localeCompare(b.ym));
       let cum = 0;
-      return asc.map((m, idx) => {{
+      const result = asc.map((m, idx) => {{
         cum += m.total_div;
         const winStart = Math.max(0, idx - 2);
-        let sumWin = 0;
-        for (let j = winStart; j <= idx; j++) sumWin += asc[j].total_div;
-        const ma3 = Math.round(sumWin / (idx - winStart + 1));
+        const winItems = asc.slice(winStart, idx + 1);
+        const sumWin = winItems.reduce((acc, x) => acc + x.total_div, 0);
+        const ma3 = Math.round(sumWin / winItems.length);
+        const hasFullMa3 = idx >= 2;
+
+        let ma3ShortLabel = m.ym;
+        let ma3TitleLabel = m.ym;
+        if (hasFullMa3) {{
+          const m1 = winItems[0].ym.split('-');
+          const m2 = winItems[1].ym.split('-');
+          const m3 = winItems[2].ym.split('-');
+          const y1 = m1[0].slice(2), n1 = parseInt(m1[1], 10);
+          const n2 = parseInt(m2[1], 10);
+          const n3 = parseInt(m3[1], 10);
+          ma3ShortLabel = `${{y1}}/${{n1}}-${{n3}}`;
+          if (m1[0] === m3[0]) {{
+            ma3TitleLabel = `${{m1[0]}}年 ${{n1}}、${{n2}}、${{n3}}月平均`;
+          }} else {{
+            const parts = winItems.map((x, k) => {{
+              const p = x.ym.split('-');
+              const mn = parseInt(p[1], 10);
+              return (k === 0 || p[0] !== winItems[k - 1].ym.split('-')[0]) ? `${{p[0]}}/${{mn}}` : `${{mn}}`;
+            }});
+            ma3TitleLabel = `${{parts.join('、')}}月平均`;
+          }}
+        }}
+
         return {{
           ...m,
           cum_div: cum,
           ma3: ma3,
+          ma3_sum: Math.round(sumWin),
+          has_full_ma3: hasFullMa3,
+          ma3_items: winItems,
+          ma3_short_label: ma3ShortLabel,
+          ma3_title_label: ma3TitleLabel,
+          ma3_prev_diff: null,
+          ma3_prev_pct: null,
           amt_00919: Math.round((m['00919_div'] || 0) * (m['00919_shares'] || 0) * 1000),
           amt_0056:  Math.round((m['0056_div']  || 0) * (m['0056_shares']  || 0) * 1000),
           amt_00929: Math.round((m['00929_div'] || 0) * (m['00929_shares'] || 0) * 1000),
           amt_00878: Math.round((m['00878_div'] || 0) * (m['00878_shares'] || 0) * 1000),
         }};
       }});
+
+      for (let i = 3; i < result.length; i++) {{
+        const prev = result[i - 1].ma3;
+        if (prev > 0) {{
+          result[i].ma3_prev_diff = result[i].ma3 - prev;
+          result[i].ma3_prev_pct = ((result[i].ma3 - prev) / prev) * 100;
+        }}
+      }}
+      return result;
     }})();
 
     function getFilteredMonthly() {{
-      const total = enrichedMonthly.length;
-      if (divRange === '6m') return enrichedMonthly.slice(Math.max(0, total - 6));
-      if (divRange === '1y') return enrichedMonthly.slice(Math.max(0, total - 12));
-      if (divRange === '2025') return enrichedMonthly.filter(m => m.ym.startsWith('2025'));
-      if (divRange === '2026') return enrichedMonthly.filter(m => m.ym.startsWith('2026'));
-      return [...enrichedMonthly];
+      const base = divMode === 'ma3_trend'
+        ? enrichedMonthly.filter(m => m.has_full_ma3)
+        : enrichedMonthly;
+      const total = base.length;
+      if (divRange === '6m') return base.slice(Math.max(0, total - 6));
+      if (divRange === '1y') return base.slice(Math.max(0, total - 12));
+      if (divRange === '2025') return base.filter(m => m.ym.startsWith('2025'));
+      if (divRange === '2026') return base.filter(m => m.ym.startsWith('2026'));
+      return [...base];
     }}
 
     function setDivMode(mode) {{
       divMode = mode;
       document.querySelectorAll('#div-mode-pills .pill').forEach(b => b.classList.remove('active'));
       const map = {{
+        'ma3_trend': 'btn-div-ma3',
         'monthly_total': 'btn-div-monthly',
         'etf_dps': 'btn-div-dps',
         'etf_amount': 'btn-div-amount',
@@ -1426,7 +1471,11 @@ html_content = f'''<!DOCTYPE html>
     function updateDivLegend() {{
       const leg = document.getElementById('div-chart-legend');
       if (!leg) return;
-      if (divMode === 'monthly_total') {{
+      if (divMode === 'ma3_trend') {{
+        leg.innerHTML = `
+          <span class="div-legend-item"><span style="display:inline-block;width:14px;height:3px;background:#f87171;"></span>連續 3 個月平均領息趨勢（涵蓋完整季配息週期，消除單月高低起伏 · 例：9·10·11月 → 10·11·12月 → 11·12·1月）</span>
+        `;
+      }} else if (divMode === 'monthly_total') {{
         leg.innerHTML = `
           <span class="div-legend-item"><span style="display:inline-block;width:12px;height:10px;border-radius:2px;background:#f87171;"></span>當月領息總額</span>
           <span class="div-legend-item"><span style="display:inline-block;width:16px;height:2px;background:#fbbf24;"></span>近 3 個月移動平均趨勢線</span>
@@ -1465,7 +1514,7 @@ html_content = f'''<!DOCTYPE html>
 
       const padLeft = 78;
       const padRight = 56;
-      const padTop = 32;
+      const padTop = 34;
       const padBottom = 42;
       const plotW = W - padLeft - padRight;
       const plotH = H - padTop - padBottom;
@@ -1474,7 +1523,9 @@ html_content = f'''<!DOCTYPE html>
 
       // Determine Y bounds
       let maxY = 0;
-      if (divMode === 'monthly_total') {{
+      if (divMode === 'ma3_trend') {{
+        maxY = Math.max(...items.map(m => m.ma3)) * 1.16;
+      }} else if (divMode === 'monthly_total') {{
         maxY = Math.max(...items.map(m => Math.max(m.total_div, m.ma3))) * 1.15;
       }} else if (divMode === 'cum_div') {{
         maxY = Math.max(...items.map(m => m.cum_div)) * 1.1;
@@ -1524,24 +1575,84 @@ html_content = f'''<!DOCTYPE html>
         divCtx.fillText(label, padLeft - 10, yPos + 4);
       }}
 
-      // X Axis Month labels
+      // X Axis labels
       divCtx.textAlign = 'center';
       divCtx.fillStyle = '#94a3b8';
-      const maxXLabels = Math.min(n, Math.max(4, Math.floor(plotW / 72)));
+      const xLabelText = (m) => divMode === 'ma3_trend' ? m.ma3_short_label : m.ym;
+      const maxXLabels = Math.min(n, Math.max(4, Math.floor(plotW / 76)));
       const stepX = n <= maxXLabels ? 1 : Math.ceil((n - 1) / (maxXLabels - 1));
       for (let i = 0; i < n; i += stepX) {{
-        divCtx.fillText(items[i].ym, xForIdx(i), H - 14);
+        divCtx.fillText(xLabelText(items[i]), xForIdx(i), H - 14);
       }}
       if (n > 1 && ((n - 1) % stepX !== 0)) {{
         const lastX = xForIdx(n - 1);
         const prevShownIdx = Math.floor((n - 1) / stepX) * stepX;
-        if (lastX - xForIdx(prevShownIdx) > 52) {{
-          divCtx.fillText(items[n - 1].ym, lastX, H - 14);
+        if (lastX - xForIdx(prevShownIdx) > 54) {{
+          divCtx.fillText(xLabelText(items[n - 1]), lastX, H - 14);
         }}
       }}
 
       // Plot according to mode
-      if (divMode === 'monthly_total') {{
+      if (divMode === 'ma3_trend') {{
+        const mainColor = '#f87171';
+        const grad = divCtx.createLinearGradient(0, padTop, 0, padTop + plotH);
+        grad.addColorStop(0, 'rgba(248, 113, 113, 0.45)');
+        grad.addColorStop(1, 'rgba(248, 113, 113, 0.03)');
+
+        // Area fill
+        if (n > 1) {{
+          divCtx.beginPath();
+          items.forEach((m, idx) => {{
+            const x = xForIdx(idx);
+            const y = yForVal(m.ma3);
+            if (idx === 0) divCtx.moveTo(x, y);
+            else divCtx.lineTo(x, y);
+          }});
+          divCtx.lineTo(xForIdx(n - 1), padTop + plotH);
+          divCtx.lineTo(xForIdx(0), padTop + plotH);
+          divCtx.closePath();
+          divCtx.fillStyle = grad;
+          divCtx.fill();
+        }}
+
+        // Main smooth stroke
+        divCtx.beginPath();
+        items.forEach((m, idx) => {{
+          const x = xForIdx(idx);
+          const y = yForVal(m.ma3);
+          if (idx === 0) divCtx.moveTo(x, y);
+          else divCtx.lineTo(x, y);
+          divHitAreas.push({{ x, y, m, idx }});
+        }});
+        divCtx.strokeStyle = mainColor;
+        divCtx.lineWidth = 3;
+        divCtx.stroke();
+
+        // Dots & crisp value labels
+        items.forEach((m, idx) => {{
+          const x = xForIdx(idx);
+          const y = yForVal(m.ma3);
+          const isLast = idx === n - 1;
+
+          divCtx.beginPath();
+          divCtx.arc(x, y, isLast ? 5.2 : 3.8, 0, Math.PI * 2);
+          divCtx.fillStyle = isLast ? '#fbbf24' : '#fca5a5';
+          divCtx.fill();
+          divCtx.lineWidth = 1.6;
+          divCtx.strokeStyle = '#0f172a';
+          divCtx.stroke();
+
+          // Show value labels without crowding (always show latest point + spaced points)
+          const showLabel = n <= 12 || isLast || idx === 0 || (idx % 3 === 0 && (n - 1 - idx) >= 2);
+          if (showLabel) {{
+            divCtx.fillStyle = isLast ? '#fbbf24' : '#e2e8f0';
+            divCtx.font = isLast ? 'bold 12px sans-serif' : 'bold 10px sans-serif';
+            divCtx.textAlign = 'center';
+            divCtx.fillText((m.ma3 / 10000).toFixed(1) + '萬', x, y - 10);
+          }}
+        }});
+
+      }} else if (divMode === 'monthly_total') {{
         const barW = Math.min(34, Math.max(8, (plotW / Math.max(n, 1)) * 0.56));
         items.forEach((m, idx) => {{
           const x = xForIdx(idx);
@@ -1753,44 +1864,80 @@ html_content = f'''<!DOCTYPE html>
       if (minDx < 36) {{
         const m = closest.m;
         divTooltip.style.display = 'block';
-        const tipW = 265;
+        const tipW = 275;
         const leftPos = (closest.x + 18 + tipW > rect.width) ? Math.max(10, closest.x - tipW - 14) : (closest.x + 16);
         divTooltip.style.left = leftPos + 'px';
-        divTooltip.style.top = Math.max(10, Math.min(rect.height - 210, closest.y - 40)) + 'px';
+        divTooltip.style.top = Math.max(10, Math.min(rect.height - 220, closest.y - 40)) + 'px';
 
-        let etfRows = '';
-        DIV_ETF_CONFIG.forEach(etf => {{
-          const dps = m[etf.code + '_div'] || 0;
-          const amt = m['amt_' + etf.code] || 0;
-          const sh = m[etf.code + '_shares'] || 0;
-          if (dps > 0) {{
-            etfRows += `
-              <div class="tt-row" style="color:${{etf.color}};">
-                <span class="tt-label" style="color:${{etf.color}};">● ${{etf.code}} (${{dps}}元 × ${{sh}}張):</span>
-                <span class="tt-val">NT$ ${{fmt(amt)}}</span>
+        if (divMode === 'ma3_trend') {{
+          let diffHtml = '';
+          if (m.ma3_prev_diff !== null) {{
+            const dCls = m.ma3_prev_diff >= 0 ? 'text-pos' : 'text-neg';
+            const dSign = m.ma3_prev_diff >= 0 ? '+' : '-';
+            diffHtml = `
+              <div class="tt-row">
+                <span class="tt-label">📊 較前一期變化:</span>
+                <span class="tt-val ${{dCls}}">${{dSign}}NT$ ${{fmt(Math.abs(m.ma3_prev_diff))}} (${{dSign}}${{Math.abs(m.ma3_prev_pct).toFixed(2)}}%)</span>
               </div>
             `;
           }}
-        }});
+          const monthBreakdown = (m.ma3_items || []).map(x => `
+            <div class="tt-row">
+              <span class="tt-label">• ${{x.ym}} 領息:</span>
+              <span class="tt-val" style="color:#e2e8f0;">NT$ ${{fmt(x.total_div)}}</span>
+            </div>
+          `).join('');
 
-        divTooltip.innerHTML = `
-          <div class="tt-date">📅 ${{m.ym}} 配息明細</div>
-          <div class="tt-row">
-            <span class="tt-label">💵 當月總領息:</span>
-            <span class="tt-val text-pos">+NT$ ${{fmt(m.total_div)}}</span>
-          </div>
-          <div class="tt-row">
-            <span class="tt-label">📈 近3個月移動平均:</span>
-            <span class="tt-val" style="color:#fbbf24;">NT$ ${{fmt(m.ma3)}}</span>
-          </div>
-          <div class="tt-row">
-            <span class="tt-label">🏆 當期累計已領息:</span>
-            <span class="tt-val" style="color:var(--primary);">NT$ ${{fmt(m.cum_div)}}</span>
-          </div>
-          <div style="border-top:1px solid #334155; margin:6px 0; padding-top:5px;">
-            ${{etfRows || '<div class="tt-row"><span class="tt-label">當月無配息紀錄</span></div>'}}
-          </div>
-        `;
+          divTooltip.innerHTML = `
+            <div class="tt-date">🔥 ${{m.ma3_title_label}}</div>
+            <div class="tt-row">
+              <span class="tt-label">💰 3個月平均月領息:</span>
+              <span class="tt-val text-pos" style="font-size:13px;">NT$ ${{fmt(m.ma3)}}</span>
+            </div>
+            ${{diffHtml}}
+            <div class="tt-row">
+              <span class="tt-label">💵 3個月領息合計:</span>
+              <span class="tt-val" style="color:var(--primary);">NT$ ${{fmt(m.ma3_sum)}}</span>
+            </div>
+            <div style="border-top:1px solid #334155; margin:6px 0; padding-top:5px;">
+              ${{monthBreakdown}}
+            </div>
+          `;
+        }} else {{
+          let etfRows = '';
+          DIV_ETF_CONFIG.forEach(etf => {{
+            const dps = m[etf.code + '_div'] || 0;
+            const amt = m['amt_' + etf.code] || 0;
+            const sh = m[etf.code + '_shares'] || 0;
+            if (dps > 0) {{
+              etfRows += `
+                <div class="tt-row" style="color:${{etf.color}};">
+                  <span class="tt-label" style="color:${{etf.color}};">● ${{etf.code}} (${{dps}}元 × ${{sh}}張):</span>
+                  <span class="tt-val">NT$ ${{fmt(amt)}}</span>
+                </div>
+              `;
+            }}
+          }});
+
+          divTooltip.innerHTML = `
+            <div class="tt-date">📅 ${{m.ym}} 配息明細</div>
+            <div class="tt-row">
+              <span class="tt-label">💵 當月總領息:</span>
+              <span class="tt-val text-pos">+NT$ ${{fmt(m.total_div)}}</span>
+            </div>
+            <div class="tt-row">
+              <span class="tt-label">📈 近3個月移動平均:</span>
+              <span class="tt-val" style="color:#fbbf24;">NT$ ${{fmt(m.ma3)}}</span>
+            </div>
+            <div class="tt-row">
+              <span class="tt-label">🏆 當期累計已領息:</span>
+              <span class="tt-val" style="color:var(--primary);">NT$ ${{fmt(m.cum_div)}}</span>
+            </div>
+            <div style="border-top:1px solid #334155; margin:6px 0; padding-top:5px;">
+              ${{etfRows || '<div class="tt-row"><span class="tt-label">當月無配息紀錄</span></div>'}}
+            </div>
+          `;
+        }}
       }} else {{
         divTooltip.style.display = 'none';
       }}
