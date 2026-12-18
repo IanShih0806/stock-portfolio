@@ -1,7 +1,10 @@
 import json
 import os
+import datetime
 
 base_dir = os.path.dirname(os.path.abspath(__file__))
+tw_tz = datetime.timezone(datetime.timedelta(hours=8))
+build_time_str = datetime.datetime.now(tw_tz).strftime('%H:%M:%S')
 with open(os.path.join(base_dir, 'portfolio_data.json'), 'r', encoding='utf-8') as f:
     data = json.load(f)
 
@@ -513,7 +516,7 @@ html_content = f'''<!DOCTYPE html>
         <h1>📊 存股儀表板</h1>
       </div>
       <div class="header-actions">
-        <span class="badge badge-live" id="live-badge"><span class="pulse-dot"></span> 上次同步 <span id="sync-time-str">--:--:--</span></span>
+        <span class="badge badge-live" id="live-badge"><span class="pulse-dot"></span> 上次同步 <span id="sync-time-str">{build_time_str}</span></span>
         <button class="btn" id="btn-sync" onclick="syncLiveSheet(true)">🔄 立即同步</button>
       </div>
     </div>
@@ -1985,6 +1988,29 @@ html_content = f'''<!DOCTYPE html>
       }}
     }}
 
+    const BUILD_TIME_STR = "{build_time_str}";
+
+    // Check if current time is Taiwan stock trading hours: Mon-Fri 09:00 ~ 13:40 (Asia/Taipei)
+    function isTwMarketHours() {{
+      const now = new Date();
+      const tw = new Date(now.toLocaleString('en-US', {{ timeZone: 'Asia/Taipei' }}));
+      const day = tw.getDay(); // 0=Sun, 6=Sat
+      if (day === 0 || day === 6) return false;
+      const mins = tw.getHours() * 60 + tw.getMinutes();
+      return mins >= (9 * 60) && mins <= (13 * 60 + 40);
+    }}
+
+    function updateSyncBadge(timeStr) {{
+      const badge = document.getElementById('live-badge');
+      if (!badge) return;
+      const t = timeStr || BUILD_TIME_STR;
+      if (isTwMarketHours()) {{
+        badge.innerHTML = `<span class="pulse-dot"></span> 上次同步 ${{t}}`;
+      }} else {{
+        badge.innerHTML = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#64748b;"></span> 已收盤 · 上次同步 ${{t}}`;
+      }}
+    }}
+
     // Function to apply full live snapshot instantly (0ms)
     function applyLiveValues(data) {{
       if (!data) return;
@@ -2029,8 +2055,7 @@ html_content = f'''<!DOCTYPE html>
         }}
       }}
       if (data.syncTime) {{
-        const badge = document.getElementById('live-badge');
-        if (badge) badge.innerHTML = `<span class="pulse-dot"></span> 上次同步 ${{data.syncTime}}`;
+        updateSyncBadge(data.syncTime);
       }}
       if (data.etfs && data.stockVal) {{
         ['919', '56', '929', '878'].forEach(code => {{
@@ -2129,6 +2154,7 @@ html_content = f'''<!DOCTYPE html>
           }};
 
           // Apply and save snapshot so subsequent page opens have 0 delay
+          window.__PRELOADED_LIVE = snapshot;
           applyLiveValues(snapshot);
           try {{
             localStorage.setItem('portfolio_last_live_state', JSON.stringify(snapshot));
@@ -2159,11 +2185,21 @@ html_content = f'''<!DOCTYPE html>
     applySortAndRender();
     renderMonthlyTable();
     drawDivChart();
+    if (!window.__PRELOADED_LIVE || !window.__PRELOADED_LIVE.syncTime) {{
+      updateSyncBadge(BUILD_TIME_STR);
+    }}
 
-    // Trigger initial live sync and schedule every 5 minutes (300,000 ms)
-    syncLiveSheet(false);
-    setInterval(() => {{
+    // Only auto-sync during TWSE trading hours (Mon-Fri 09:00 ~ 13:40 Asia/Taipei)
+    if (isTwMarketHours()) {{
       syncLiveSheet(false);
+    }}
+    setInterval(() => {{
+      if (isTwMarketHours()) {{
+        syncLiveSheet(false);
+      }} else {{
+        const cached = window.__PRELOADED_LIVE && window.__PRELOADED_LIVE.syncTime;
+        updateSyncBadge(cached || BUILD_TIME_STR);
+      }}
     }}, 5 * 60 * 1000);
   </script>
 </body>
