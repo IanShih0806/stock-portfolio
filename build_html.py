@@ -4,7 +4,9 @@ import datetime
 
 base_dir = os.path.dirname(os.path.abspath(__file__))
 tw_tz = datetime.timezone(datetime.timedelta(hours=8))
-build_time_str = datetime.datetime.now(tw_tz).strftime('%H:%M:%S')
+tw_now_py = datetime.datetime.now(tw_tz)
+build_date_str = tw_now_py.strftime('%Y-%m-%d')
+build_time_str = tw_now_py.strftime('%H:%M:%S')
 with open(os.path.join(base_dir, 'portfolio_data.json'), 'r', encoding='utf-8') as f:
     data = json.load(f)
 
@@ -1988,26 +1990,73 @@ html_content = f'''<!DOCTYPE html>
       }}
     }}
 
+    const BUILD_DATE_STR = "{build_date_str}";
     const BUILD_TIME_STR = "{build_time_str}";
+    const BUILD_TS = `${{BUILD_DATE_STR}} ${{BUILD_TIME_STR}}`;
+
+    // Helper: get current Taipei Date object & formatted strings
+    function getTwNow() {{
+      const now = new Date();
+      const tw = new Date(now.toLocaleString('en-US', {{ timeZone: 'Asia/Taipei' }}));
+      const y = tw.getFullYear();
+      const m = String(tw.getMonth() + 1).padStart(2, '0');
+      const d = String(tw.getDate()).padStart(2, '0');
+      const hh = String(tw.getHours()).padStart(2, '0');
+      const mm = String(tw.getMinutes()).padStart(2, '0');
+      const ss = String(tw.getSeconds()).padStart(2, '0');
+      return {{
+        tw,
+        day: tw.getDay(), // 0=Sun, 6=Sat
+        mins: tw.getHours() * 60 + tw.getMinutes(),
+        dateStr: `${{y}}-${{m}}-${{d}}`,
+        timeStr: `${{hh}}:${{mm}}:${{ss}}`
+      }};
+    }}
 
     // Check if current time is Taiwan stock trading hours: Mon-Fri 09:00 ~ 13:40 (Asia/Taipei)
     function isTwMarketHours() {{
-      const now = new Date();
-      const tw = new Date(now.toLocaleString('en-US', {{ timeZone: 'Asia/Taipei' }}));
-      const day = tw.getDay(); // 0=Sun, 6=Sat
+      const {{ day, mins }} = getTwNow();
       if (day === 0 || day === 6) return false;
-      const mins = tw.getHours() * 60 + tw.getMinutes();
       return mins >= (9 * 60) && mins <= (13 * 60 + 40);
     }}
 
-    function updateSyncBadge(timeStr) {{
+    // Get the most recent completed trading day's post-close cutoff ("YYYY-MM-DD 13:40:00")
+    function getLatestCloseCutoff() {{
+      const {{ tw, day, mins }} = getTwNow();
+      const target = new Date(tw.getTime());
+      if (day === 6) {{
+        target.setDate(target.getDate() - 1); // Saturday -> Friday
+      }} else if (day === 0) {{
+        target.setDate(target.getDate() - 2); // Sunday -> Friday
+      }} else if (mins < 13 * 60 + 40) {{
+        target.setDate(target.getDate() - (day === 1 ? 3 : 1)); // Before 13:40 -> previous trading day
+      }}
+      const y = target.getFullYear();
+      const m = String(target.getMonth() + 1).padStart(2, '0');
+      const d = String(target.getDate()).padStart(2, '0');
+      return `${{y}}-${{m}}-${{d}} 13:40:00`;
+    }}
+
+    // Check if effective last sync is older than the latest trading day's 13:40 close
+    function needsCatchUpSync() {{
+      const cached = window.__PRELOADED_LIVE;
+      const effectiveTs = (cached && cached.syncDate && cached.syncTime)
+        ? `${{cached.syncDate}} ${{cached.syncTime}}`
+        : BUILD_TS;
+      return effectiveTs < getLatestCloseCutoff();
+    }}
+
+    function updateSyncBadge(timeStr, dateStr) {{
       const badge = document.getElementById('live-badge');
       if (!badge) return;
       const t = timeStr || BUILD_TIME_STR;
+      const d = dateStr || BUILD_DATE_STR;
+      const {{ dateStr: todayStr }} = getTwNow();
+      const displayTime = (d && d !== todayStr) ? `${{d.slice(5)}} ${{t}}` : t;
       if (isTwMarketHours()) {{
-        badge.innerHTML = `<span class="pulse-dot"></span> 上次同步 ${{t}}`;
+        badge.innerHTML = `<span class="pulse-dot"></span> 上次同步 ${{displayTime}}`;
       }} else {{
-        badge.innerHTML = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#64748b;"></span> 已收盤 · 上次同步 ${{t}}`;
+        badge.innerHTML = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#64748b;"></span> 已收盤 · 上次同步 ${{displayTime}}`;
       }}
     }}
 
@@ -2055,7 +2104,7 @@ html_content = f'''<!DOCTYPE html>
         }}
       }}
       if (data.syncTime) {{
-        updateSyncBadge(data.syncTime);
+        updateSyncBadge(data.syncTime, data.syncDate);
       }}
       if (data.etfs && data.stockVal) {{
         ['919', '56', '929', '878'].forEach(code => {{
@@ -2065,9 +2114,15 @@ html_content = f'''<!DOCTYPE html>
       }}
     }}
 
-    // Check preloaded cache right away (0ms!)
+    // Check preloaded cache right away (0ms!) — only use if newer than or equal to static HTML build
     if (window.__PRELOADED_LIVE) {{
-      applyLiveValues(window.__PRELOADED_LIVE);
+      const cached = window.__PRELOADED_LIVE;
+      const cachedTs = (cached.syncDate && cached.syncTime) ? `${{cached.syncDate}} ${{cached.syncTime}}` : '';
+      if (cachedTs >= BUILD_TS) {{
+        applyLiveValues(cached);
+      }} else {{
+        window.__PRELOADED_LIVE = null;
+      }}
     }}
 
     // Live Client-Side Sync via Google Sheets JSONP (Every 5 mins)
@@ -2132,8 +2187,7 @@ html_content = f'''<!DOCTYPE html>
             applySortAndRender();
           }}
 
-          const now = new Date();
-          const timeStr = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
+          const {{ dateStr, timeStr }} = getTwNow();
 
           const snapshot = {{
             todayProfit: liveTodayProfit,
@@ -2144,6 +2198,7 @@ html_content = f'''<!DOCTYPE html>
             netAsset: liveNetAsset,
             rankText: currentRankText || (lastR ? lastR.rank_text : ''),
             rankType: currentRankType || (lastR ? lastR.rank_type : ''),
+            syncDate: dateStr,
             syncTime: timeStr,
             etfs: {{
               '919': {{ p: p919, s: s919, val: val919, chg: chg919 }},
@@ -2186,19 +2241,20 @@ html_content = f'''<!DOCTYPE html>
     renderMonthlyTable();
     drawDivChart();
     if (!window.__PRELOADED_LIVE || !window.__PRELOADED_LIVE.syncTime) {{
-      updateSyncBadge(BUILD_TIME_STR);
+      updateSyncBadge(BUILD_TIME_STR, BUILD_DATE_STR);
     }}
 
-    // Only auto-sync during TWSE trading hours (Mon-Fri 09:00 ~ 13:40 Asia/Taipei)
-    if (isTwMarketHours()) {{
+    // Auto-sync during TWSE trading hours (Mon-Fri 09:00 ~ 13:40),
+    // OR do 1 catch-up sync if last sync was before the latest trading day's 13:40 close!
+    if (isTwMarketHours() || needsCatchUpSync()) {{
       syncLiveSheet(false);
     }}
     setInterval(() => {{
-      if (isTwMarketHours()) {{
+      if (isTwMarketHours() || needsCatchUpSync()) {{
         syncLiveSheet(false);
       }} else {{
-        const cached = window.__PRELOADED_LIVE && window.__PRELOADED_LIVE.syncTime;
-        updateSyncBadge(cached || BUILD_TIME_STR);
+        const cached = window.__PRELOADED_LIVE;
+        updateSyncBadge(cached?.syncTime || BUILD_TIME_STR, cached?.syncDate || BUILD_DATE_STR);
       }}
     }}, 5 * 60 * 1000);
   </script>
