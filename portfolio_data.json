@@ -4605,8 +4605,8 @@
       "chg56": 0.28,
       "pct56": 0.77,
       "rank_type": "loss",
-      "rank_num": 122,
-      "rank_text": "虧損第 122 名"
+      "rank_num": 121,
+      "rank_text": "虧損第 121 名"
     },
     {
       "date": "2025-03-19",
@@ -4857,8 +4857,8 @@
       "chg56": -0.28,
       "pct56": -0.77,
       "rank_type": "loss",
-      "rank_num": 124,
-      "rank_text": "虧損第 124 名"
+      "rank_num": 123,
+      "rank_text": "虧損第 123 名"
     },
     {
       "date": "2025-03-28",
@@ -6945,8 +6945,8 @@
       "chg56": -0.31,
       "pct56": -0.91,
       "rank_type": "loss",
-      "rank_num": 121,
-      "rank_text": "虧損第 121 名"
+      "rank_num": 120,
+      "rank_text": "虧損第 120 名"
     },
     {
       "date": "2025-06-24",
@@ -13569,8 +13569,8 @@
       "chg56": -0.02,
       "pct56": -0.05,
       "rank_type": "loss",
-      "rank_num": 125,
-      "rank_text": "虧損第 125 名"
+      "rank_num": 124,
+      "rank_text": "虧損第 124 名"
     },
     {
       "date": "2026-03-27",
@@ -15909,8 +15909,8 @@
       "chg56": -0.5,
       "pct56": -0.94,
       "rank_type": "loss",
-      "rank_num": 123,
-      "rank_text": "虧損第 123 名"
+      "rank_num": 122,
+      "rank_text": "虧損第 122 名"
     },
     {
       "date": "2026-07-02",
@@ -20270,16 +20270,16 @@
     },
     {
       "date": "2026-12-28",
-      "stock_val": 20982560.0,
-      "daily_change": -121280.0,
-      "daily_change_pct": -0.57,
-      "profit": 6915232.0,
-      "profit_pct": 49.16,
-      "profit_with_div": 11615098.0,
-      "profit_with_div_pct": 82.57,
+      "stock_val": 20993760.0,
+      "daily_change": -110080.0,
+      "daily_change_pct": -0.52,
+      "profit": 6926432.0,
+      "profit_pct": 49.24,
+      "profit_with_div": 11626298.0,
+      "profit_with_div_pct": 82.65,
       "cum_div": 4699866.0,
-      "stock_val_with_div": 25682426.0,
-      "net_asset": 20829361.0,
+      "stock_val_with_div": 25693626.0,
+      "net_asset": 20840561.0,
       "p929": 22.94,
       "s929": 200.0,
       "val929": 4588000.0,
@@ -20295,14 +20295,14 @@
       "val878": 3093440.0,
       "chg878": -0.09,
       "pct878": -0.32,
-      "p56": 44.56,
+      "p56": 44.66,
       "s56": 112.0,
-      "val56": 4990720.0,
-      "chg56": -0.2,
-      "pct56": -0.45,
+      "val56": 5001920.0,
+      "chg56": -0.1,
+      "pct56": -0.22,
       "rank_type": "loss",
-      "rank_num": 120,
-      "rank_text": "虧損第 120 名"
+      "rank_num": 125,
+      "rank_text": "虧損第 125 名"
     },
     {
       "date": "2026-12-29",
@@ -20334,8 +20334,8 @@
       "p56": 45.62,
       "s56": 112.0,
       "val56": 5109440.0,
-      "chg56": 1.06,
-      "pct56": 2.38,
+      "chg56": 0.96,
+      "pct56": 2.15,
       "rank_type": "gain",
       "rank_num": 35,
       "rank_text": "獲利第 35 名"
